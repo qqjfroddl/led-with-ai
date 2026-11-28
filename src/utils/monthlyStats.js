@@ -1,4 +1,5 @@
 // 월간 통계 계산 유틸리티
+import { matchesDayType } from './routineDayType.js';
 import { supabase } from '../config/supabase.js';
 import { getMonthStart, getMonthEnd, getToday } from './date.js';
 
@@ -191,6 +192,9 @@ function isRoutineDue(routine, selectedDate) {
   }
 
   // 타입별 필터링
+  // 주중·주말 루틴 구분 (day_type 없으면 매일)
+  if (!matchesDayType(schedule, selectedDate)) return false;
+
   if (schedule.type === 'daily') return true;
   
   if (schedule.type === 'weekly') {

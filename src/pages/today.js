@@ -1,4 +1,5 @@
 // 오늘 페이지 (루틴 + 할일)
+import { matchesDayType } from '../utils/routineDayType.js';
 import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
@@ -470,6 +471,9 @@ async function loadRoutines(date, profile) {
       }
 
       // 타입별 필터링
+      // 주중·주말 루틴 구분 (day_type 없으면 매일)
+      if (!matchesDayType(schedule, selectedDate)) return false;
+
       if (schedule.type === 'daily') return true;
       
       if (schedule.type === 'weekly') {

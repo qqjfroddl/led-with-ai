@@ -1606,8 +1606,8 @@ html.is-dark .confirm::backdrop { background: rgba(0,0,0,.6); }
   display: none;
 
 }
-#routines-view-mode > div:first-child,
-  #routines-edit-mode > div:first-child{
+#routines-view-mode .d-grid,
+  #routines-edit-mode .d-grid{
   grid-template-columns: 1fr;
   gap: 1.5rem;
 
@@ -1699,8 +1699,8 @@ html.is-dark .confirm::backdrop { background: rgba(0,0,0,.6); }
   display: none;
 
 }
-#routines-view-mode > div:first-child,
-  #routines-edit-mode > div:first-child{
+#routines-view-mode .d-grid,
+  #routines-edit-mode .d-grid{
   grid-template-columns: 1fr;
   gap: 1.5rem;
 
@@ -1865,3 +1865,49 @@ body.is-category-ordering #todos-content .category-section { transition: backgro
   cursor: grabbing;
 }
 body.is-category-tab-ordering, body.is-category-tab-ordering * { cursor: grabbing !important; }
+
+/* ── 주말 루틴 따로 쓰기 (목표관리 › 월간 데일리 루틴) ── */
+.routine-split-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  margin-bottom: 1.25rem;
+  background: var(--t-accent2-soft);
+  border: 1px solid var(--t-accent2-line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.routine-split-row input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--t-accent2);
+  cursor: pointer;
+}
+.routine-split-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  word-break: keep-all;
+}
+.routine-split-text b { color: var(--t-text, inherit); font-size: 1rem; }
+.routine-split-text span { color: var(--t-muted); font-size: 0.875rem; line-height: 1.55; }
+.routine-set-label {
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--t-accent2);
+  margin-bottom: 0.75rem;
+}
+.routine-set-label span {
+  font-weight: 500;
+  font-size: 0.85rem;
+  color: var(--t-muted);
+  margin-left: 0.35rem;
+}
+.routine-weekend-block {
+  margin-top: 0.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px dashed var(--t-accent2-line);
+}

@@ -40,6 +40,7 @@ export async function renderGoals() {
       <div class="d-block" id="routines-content">
       <!-- 보기 모드 -->
       <div class="d-none" id="routines-view-mode">
+        <div class="routine-set-label d-none" id="weekday-view-label">주중 루틴 <span>월~금</span></div>
         <div class="d-grid gtc-1fr-1fr-1fr gap-2rem mb-1_5rem">
           <!-- 모닝루틴 표시 -->
           <div id="morning-display-section">
@@ -77,6 +78,35 @@ export async function renderGoals() {
             </div>
           </div>
         </div>
+        <div class="routine-weekend-block d-none" id="weekend-view-block">
+          <div class="routine-set-label">주말 루틴 <span>토·일</span></div>
+          <div class="d-grid gtc-1fr-1fr-1fr gap-2rem mb-1_5rem">
+          <div>
+            <div class="d-flex ai-center gap-0_5rem mb-1rem">
+              <i class="w-20px h-20px c-warn" data-lucide="sunrise"></i>
+              <h4 class="c-accent2 fwt-600 m-0">모닝루틴</h4>
+            </div>
+            <div class="d-flex fd-column gap-0_5rem" id="wk-morning-display-list"></div>
+            <div class="c-muted2 fz-0_9rem p-1rem-0 d-none" id="wk-morning-empty">등록된 주말 모닝루틴이 없습니다</div>
+          </div>
+          <div>
+            <div class="d-flex ai-center gap-0_5rem mb-1rem">
+              <i class="w-20px h-20px c-cat-job" data-lucide="cloud-sun"></i>
+              <h4 class="c-accent2 fwt-600 m-0">데이타임 루틴</h4>
+            </div>
+            <div class="d-flex fd-column gap-0_5rem" id="wk-daytime-display-list"></div>
+            <div class="c-muted2 fz-0_9rem p-1rem-0 d-none" id="wk-daytime-empty">등록된 주말 데이타임 루틴이 없습니다</div>
+          </div>
+          <div>
+            <div class="d-flex ai-center gap-0_5rem mb-1rem">
+              <i class="w-20px h-20px c-accent" data-lucide="moon"></i>
+              <h4 class="c-accent2 fwt-600 m-0">나이트루틴</h4>
+            </div>
+            <div class="d-flex fd-column gap-0_5rem" id="wk-night-display-list"></div>
+            <div class="c-muted2 fz-0_9rem p-1rem-0 d-none" id="wk-night-empty">등록된 주말 나이트루틴이 없습니다</div>
+          </div>
+          </div>
+        </div>
         <div class="d-flex gap-0_75rem">
           <button id="copy-prev-month-routines-btn" class="btn btn-secondary d-none">
             <i class="w-16px h-16px mr-0_5rem" data-lucide="copy"></i>
@@ -88,6 +118,14 @@ export async function renderGoals() {
 
       <!-- 편집 모드 -->
       <div class="d-none" id="routines-edit-mode">
+        <label class="routine-split-row" for="weekend-split-toggle">
+          <input type="checkbox" id="weekend-split-toggle" />
+          <span class="routine-split-text">
+            <b>주말 루틴 따로 쓰기</b>
+            <span>켜면 위 루틴은 월~금에만, 주말 루틴은 토·일에만 오늘 화면에 나오고 실천율도 그 요일만 셉니다. 끄면 모든 루틴을 매일 셉니다.</span>
+          </span>
+        </label>
+        <div class="routine-set-label d-none" id="weekday-edit-label">주중 루틴 <span>월~금</span></div>
         <div class="d-grid gtc-1fr-1fr-1fr gap-2rem mb-1_5rem">
           <!-- 모닝루틴 입력 -->
           <div>
@@ -135,6 +173,53 @@ export async function renderGoals() {
               <i class="w-16px h-16px" data-lucide="plus"></i>
               나이트루틴 추가
             </button>
+          </div>
+        </div>
+        <div class="routine-weekend-block d-none" id="weekend-edit-block">
+          <div class="routine-set-label">주말 루틴 <span>토·일</span></div>
+          <div class="d-grid gtc-1fr-1fr-1fr gap-2rem mb-1_5rem">
+          <div>
+            <div class="d-flex ai-center jc-space-between mb-1rem">
+              <div class="d-flex ai-center gap-0_5rem">
+                <i class="w-20px h-20px c-warn" data-lucide="sunrise"></i>
+                <h4 class="c-accent2 fwt-600 m-0">모닝루틴</h4>
+              </div>
+              <span class="fz-0_85rem c-muted2" id="wk-morning-count">0/10</span>
+            </div>
+            <div class="d-flex fd-column gap-0_75rem mb-0_75rem" id="wk-morning-routines-list"></div>
+            <button id="add-wk-morning-routine-btn" class="btn btn-sm bg-surface c-accent2 bd-2px-dashed-accent2 w-100pct" data-add-type="wk-morning">
+              <i class="w-16px h-16px" data-lucide="plus"></i>
+              주말 모닝루틴 추가
+            </button>
+          </div>
+          <div>
+            <div class="d-flex ai-center jc-space-between mb-1rem">
+              <div class="d-flex ai-center gap-0_5rem">
+                <i class="w-20px h-20px c-cat-job" data-lucide="cloud-sun"></i>
+                <h4 class="c-accent2 fwt-600 m-0">데이타임 루틴</h4>
+              </div>
+              <span class="fz-0_85rem c-muted2" id="wk-daytime-count">0/10</span>
+            </div>
+            <div class="d-flex fd-column gap-0_75rem mb-0_75rem" id="wk-daytime-routines-list"></div>
+            <button id="add-wk-daytime-routine-btn" class="btn btn-sm bg-surface c-accent2 bd-2px-dashed-accent2 w-100pct" data-add-type="wk-daytime">
+              <i class="w-16px h-16px" data-lucide="plus"></i>
+              주말 데이타임 루틴 추가
+            </button>
+          </div>
+          <div>
+            <div class="d-flex ai-center jc-space-between mb-1rem">
+              <div class="d-flex ai-center gap-0_5rem">
+                <i class="w-20px h-20px c-accent" data-lucide="moon"></i>
+                <h4 class="c-accent2 fwt-600 m-0">나이트루틴</h4>
+              </div>
+              <span class="fz-0_85rem c-muted2" id="wk-night-count">0/10</span>
+            </div>
+            <div class="d-flex fd-column gap-0_75rem mb-0_75rem" id="wk-night-routines-list"></div>
+            <button id="add-wk-night-routine-btn" class="btn btn-sm bg-surface c-accent2 bd-2px-dashed-accent2 w-100pct" data-add-type="wk-night">
+              <i class="w-16px h-16px" data-lucide="plus"></i>
+              주말 나이트루틴 추가
+            </button>
+          </div>
           </div>
         </div>
         <div class="d-flex gap-0_75rem">
@@ -221,6 +306,15 @@ export async function renderGoals() {
               <ul class="lst-none p-0 m-0" id="detail-night-list">
                 <!-- 동적 생성 -->
               </ul>
+            </div>
+
+            <!-- 주말 루틴 (주말 루틴 따로 쓰기를 켠 달만) -->
+            <div class="mb-1_5rem d-none" id="detail-weekend-section">
+              <h5 class="fz-1rem fwt-600 c-accent2 mb-0_75rem">
+                <i class="w-18px h-18px mr-0_5rem va-middle" data-lucide="calendar-heart"></i>
+                주말 루틴 (토·일)
+              </h5>
+              <ul class="lst-none p-0 m-0" id="detail-weekend-list"></ul>
             </div>
           </div>
           
@@ -619,7 +713,36 @@ export async function renderGoals() {
       let morningRoutines = [];
       let daytimeRoutines = [];
       let nightRoutines = [];
+      // 주말 루틴 따로 쓰기 (monthly_plans.daily_routines.weekend_split / weekend.{morning,daytime,night})
+      // 켜면 위 루틴은 주중(월~금)에만, 주말 루틴은 토·일에만 due — routines.schedule.day_type으로 판정
+      let weekendSplit = false;
+      let wkRoutines = { morning: [], daytime: [], night: [] };
       let isEditMode = false;
+
+      const SLOT_KEYS = ['morning', 'daytime', 'night'];
+      const SLOT_LABEL = { morning: '모닝', daytime: '데이타임', night: '나이트' };
+      const slotOf = (type) => type.replace(/^wk-/, '');
+      const hasAny = (lists) => SLOT_KEYS.some((k) => (lists[k] || []).length > 0);
+      function readWeekend(daily) {
+        const w = (daily && daily.weekend) || {};
+        return { morning: w.morning || [], daytime: w.daytime || [], night: w.night || [] };
+      }
+      function updateRoutineMonthLabel() {
+        const el = document.getElementById('routine-month-label');
+        if (!el) return;
+        const monthNum = parseInt(today.substring(5, 7));
+        el.textContent = weekendSplit ? `${monthNum}월 주중·주말 루틴` : `${monthNum}월 매일 실천할 루틴`;
+      }
+      function applySplitVisibility() {
+        const show = (id, on) => document.getElementById(id)?.classList.toggle('d-none', !on);
+        show('weekday-view-label', weekendSplit);
+        show('weekend-view-block', weekendSplit);
+        show('weekday-edit-label', weekendSplit);
+        show('weekend-edit-block', weekendSplit);
+        const t = document.getElementById('weekend-split-toggle');
+        if (t) t.checked = weekendSplit;
+        updateRoutineMonthLabel();
+      }
 
       // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       // 조회
@@ -643,10 +766,13 @@ export async function renderGoals() {
             morningRoutines = data.daily_routines.morning || [];
             daytimeRoutines = data.daily_routines.daytime || [];
             nightRoutines = data.daily_routines.night || [];
+            weekendSplit = !!data.daily_routines.weekend_split;
+            wkRoutines = readWeekend(data.daily_routines);
           }
 
           // 데이터가 있으면 보기 모드, 없으면 편집 모드
-          if (morningRoutines.length > 0 || daytimeRoutines.length > 0 || nightRoutines.length > 0) {
+          if (morningRoutines.length > 0 || daytimeRoutines.length > 0 || nightRoutines.length > 0 ||
+              (weekendSplit && hasAny(wkRoutines))) {
             displayRoutines();
           } else {
             switchToEditMode();
@@ -719,7 +845,26 @@ export async function renderGoals() {
           nightEmpty.style.display = 'block';
         }
 
+        // 주말 루틴 표시
+        SLOT_KEYS.forEach((k) => {
+          const list = document.getElementById(`wk-${k}-display-list`);
+          const empty = document.getElementById(`wk-${k}-empty`);
+          const items = wkRoutines[k] || [];
+          if (!list || !empty) return;
+          list.innerHTML = items.map((routine, idx) => `
+            <div class="d-flex ai-center gap-0_5rem p-0_5rem bg-surface br-8px sh-0-2px-4px-rgba42_38_34_0_05">
+              <span class="bg-accent2 c-white w-24px h-24px br-50pct d-flex ai-center jc-center fz-0_85rem fwt-600 fs-0">${idx + 1}</span>
+              <span class="c-text2 fwt-500">${escapeRoutineText(routine)}</span>
+            </div>`).join('');
+          empty.style.display = items.length ? 'none' : 'block';
+        });
+        applySplitVisibility();
+
         switchToViewMode();
+      }
+
+      function escapeRoutineText(v) {
+        return String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       }
 
       // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -765,6 +910,8 @@ export async function renderGoals() {
         renderRoutineInputs('morning', morningRoutines);
         renderRoutineInputs('daytime', daytimeRoutines);
         renderRoutineInputs('night', nightRoutines);
+        SLOT_KEYS.forEach((k) => renderRoutineInputs(`wk-${k}`, wkRoutines[k] || []));
+        applySplitVisibility();
       }
 
       function renderRoutineInputs(type, routines) {
@@ -788,7 +935,7 @@ export async function renderGoals() {
         const currentCount = container.children.length;
         
         if (currentCount >= 10) {
-          toast(`${type === 'morning' ? '모닝' : '나이트'}루틴은 최대 10개까지 가능합니다.`);
+          toast(`${type.startsWith('wk-') ? '주말 ' : ''}${SLOT_LABEL[slotOf(type)]} 루틴은 최대 10개까지 가능합니다.`);
           return;
         }
 
@@ -812,7 +959,7 @@ export async function renderGoals() {
           </span>
           
           <!-- 입력 필드 -->
-          <input type="text" class="input routine-input fx-1 bd-2px-solid-accent2-line bg-surface" data-type="${type}" placeholder="${type === 'morning' ? '예: 아침 명상 10분' : '예: 감사 일기'}" value="${value}" maxlength="50" />
+          <input type="text" class="input routine-input fx-1 bd-2px-solid-accent2-line bg-surface" data-type="${type}" placeholder="${{ morning: '예: 아침 명상 10분', daytime: '예: 점심 산책', night: '예: 감사 일기' }[slotOf(type)]}" value="${escapeRoutineText(value)}" maxlength="50" />
           
           <!-- 순서 조정 버튼 (모바일 대응) -->
           <div class="order-controls d-flex fd-column gap-0_1rem fs-0">
@@ -855,7 +1002,7 @@ export async function renderGoals() {
             } else if (!currentValue) {
               // 빈 값이면 아무것도 하지 않음
             } else if (container.children.length >= 10) {
-              toast(`${type === 'morning' ? '모닝' : '나이트'}루틴은 최대 10개까지 가능합니다.`);
+              toast(`${type.startsWith('wk-') ? '주말 ' : ''}${SLOT_LABEL[slotOf(type)]} 루틴은 최대 10개까지 가능합니다.`);
             }
           }
         });
@@ -1040,16 +1187,26 @@ export async function renderGoals() {
           .map(input => input.value.trim())
           .filter(v => v.length > 0);
 
+        const readList = (type) => Array.from(document.querySelectorAll(`#${type}-routines-list .routine-input`))
+          .map((input) => input.value.trim())
+          .filter((v) => v.length > 0);
+        const newSplit = !!document.getElementById('weekend-split-toggle')?.checked;
+        const newWk = { morning: readList('wk-morning'), daytime: readList('wk-daytime'), night: readList('wk-night') };
+
         // 유효성 검사
-        if (newMorningRoutines.length === 0 && newDaytimeRoutines.length === 0 && newNightRoutines.length === 0) {
+        const weekdayEmpty = newMorningRoutines.length === 0 && newDaytimeRoutines.length === 0 && newNightRoutines.length === 0;
+        if (weekdayEmpty && !(newSplit && hasAny(newWk))) {
           toast('최소 1개의 루틴을 입력해주세요.');
           return;
         }
 
+        // 주말 루틴은 꺼도 지우지 않고 보관한다 (다시 켜면 그대로 돌아온다)
         const dailyRoutines = {
           morning: newMorningRoutines,
           daytime: newDaytimeRoutines,
-          night: newNightRoutines
+          night: newNightRoutines,
+          weekend_split: newSplit,
+          weekend: newWk
         };
 
         try {
@@ -1105,6 +1262,8 @@ export async function renderGoals() {
           morningRoutines = newMorningRoutines;
           daytimeRoutines = newDaytimeRoutines;
           nightRoutines = newNightRoutines;
+          weekendSplit = newSplit;
+          wkRoutines = newWk;
 
           toast('저장되었습니다!');
           displayRoutines();
@@ -1120,6 +1279,12 @@ export async function renderGoals() {
       // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       async function syncMonthlyRoutines(userId, monthStart, dailyRoutines, activeFromDate) {
         const { morning = [], daytime = [], night = [] } = dailyRoutines;
+        const split = !!dailyRoutines.weekend_split;
+        const weekend = dailyRoutines.weekend || {};
+
+        // 이번 저장에서 방금 끈 루틴만 다시 켤 수 있다. 예전에 끈 루틴을 되살리면 꺼져 있던 기간까지
+        // 「해야 할 날」로 잡혀 과거 실천율이 바뀌므로, 그런 루틴은 오늘부터 새로 만든다.
+        const justDeactivated = new Set();
 
         try {
           // A. 기존 월간 루틴 비활성화 (Soft Delete - 과거 기록 보존)
@@ -1143,6 +1308,7 @@ export async function renderGoals() {
           if (existingRoutines && existingRoutines.length > 0) {
             // 해당 월의 모든 활성 월간 루틴 비활성화
             const idsToDeactivate = existingRoutines.map(r => r.id);
+            idsToDeactivate.forEach((id) => justDeactivated.add(id));
 
             console.log(`[Sync] 🗑️ Found ${idsToDeactivate.length} active routines to deactivate`);
             
@@ -1183,123 +1349,49 @@ export async function renderGoals() {
           const routinesToInsert = [];
           const routinesToReactivate = [];
           
-          // 모닝루틴 처리
-          morning.forEach((title, index) => {
-            const trimmedTitle = title.trim();
-            const existingRoutine = allRoutines?.find(r => 
-              r.title === trimmedTitle && 
-              r.schedule?.category === 'morning'
-            );
-            
-            if (existingRoutine && !existingRoutine.is_active) {
-              // 비활성 루틴이 있으면 재활성화 (active_from_date는 기존 값 유지)
-              routinesToReactivate.push({
-                id: existingRoutine.id,
-                schedule: {
-                  ...existingRoutine.schedule,
-                  order: index
-                  // active_from_date는 기존 값 유지하여 과거 기록 보존
-                }
-              });
-            } else if (existingRoutine && existingRoutine.is_active) {
-              // 이미 활성인 루틴은 그대로 유지 (아무것도 안함)
-              console.log(`[Sync] ℹ️ Routine already active: ${trimmedTitle}`);
-            } else if (!existingRoutine) {
-              // 루틴이 없으면 새로 생성
-              routinesToInsert.push({
-                user_id: userId,
-                title: trimmedTitle,
-                schedule: {
+          // 루틴 하나 = (제목, 시간대, 요일 구분) — 요일 구분이 바뀌면 다른 루틴으로 본다.
+          // 그래야 「주말 루틴 따로 쓰기」를 켠 날 이전의 실천율 기록이 바뀌지 않는다.
+          const queue = (list, category, dayType) => {
+            list.forEach((title, index) => {
+              const trimmedTitle = title.trim();
+              if (!trimmedTitle) return;
+              const candidates = (allRoutines || []).filter(r =>
+                r.title === trimmedTitle &&
+                r.schedule?.category === category &&
+                (r.schedule?.day_type || null) === dayType
+              );
+              const existingRoutine =
+                candidates.find(r => r.is_active) ||
+                candidates.find(r => justDeactivated.has(r.id));
+              if (existingRoutine && !existingRoutine.is_active) {
+                // 비활성 루틴이 있으면 재활성화 (active_from_date는 기존 값 유지하여 과거 기록 보존)
+                routinesToReactivate.push({ id: existingRoutine.id, schedule: { ...existingRoutine.schedule, order: index } });
+              } else if (existingRoutine && existingRoutine.is_active) {
+                console.log(`[Sync] ℹ️ Routine already active: ${trimmedTitle}`);
+              } else if (!existingRoutine) {
+                const schedule = {
                   type: 'monthly',
                   month: monthStart,
                   source: 'monthly_goal',
-                  category: 'morning',
+                  category,
                   order: index,
                   active_from_date: activeFromDate
-                },
-                is_active: true
-              });
-            }
-          });
-          
-          // 나이트루틴 처리
-          night.forEach((title, index) => {
-            const trimmedTitle = title.trim();
-            const existingRoutine = allRoutines?.find(r => 
-              r.title === trimmedTitle && 
-              r.schedule?.category === 'night'
-            );
-            
-            if (existingRoutine && !existingRoutine.is_active) {
-              // 비활성 루틴이 있으면 재활성화 (active_from_date는 기존 값 유지)
-              routinesToReactivate.push({
-                id: existingRoutine.id,
-                schedule: {
-                  ...existingRoutine.schedule,
-                  order: index
-                  // active_from_date는 기존 값 유지하여 과거 기록 보존
-                }
-              });
-            } else if (existingRoutine && existingRoutine.is_active) {
-              // 이미 활성인 루틴은 그대로 유지 (아무것도 안함)
-              console.log(`[Sync] ℹ️ Routine already active: ${trimmedTitle}`);
-            } else if (!existingRoutine) {
-              // 루틴이 없으면 새로 생성
-              routinesToInsert.push({
-                user_id: userId,
-                title: trimmedTitle,
-                schedule: {
-                  type: 'monthly',
-                  month: monthStart,
-                  source: 'monthly_goal',
-                  category: 'night',
-                  order: index,
-                  active_from_date: activeFromDate
-                },
-                is_active: true
-              });
-            }
-          });
-          
-          // 데이타임 루틴 처리
-          daytime.forEach((title, index) => {
-            const trimmedTitle = title.trim();
-            const existingRoutine = allRoutines?.find(r => 
-              r.title === trimmedTitle && 
-              r.schedule?.category === 'daytime'
-            );
-            
-            if (existingRoutine && !existingRoutine.is_active) {
-              // 비활성 루틴이 있으면 재활성화 (active_from_date는 기존 값 유지)
-              routinesToReactivate.push({
-                id: existingRoutine.id,
-                schedule: {
-                  ...existingRoutine.schedule,
-                  order: index
-                  // active_from_date는 기존 값 유지하여 과거 기록 보존
-                }
-              });
-            } else if (existingRoutine && existingRoutine.is_active) {
-              // 이미 활성인 루틴은 그대로 유지 (아무것도 안함)
-              console.log(`[Sync] ℹ️ Routine already active: ${trimmedTitle}`);
-            } else if (!existingRoutine) {
-              // 루틴이 없으면 새로 생성
-              routinesToInsert.push({
-                user_id: userId,
-                title: trimmedTitle,
-                schedule: {
-                  type: 'monthly',
-                  month: monthStart,
-                  source: 'monthly_goal',
-                  category: 'daytime',
-                  order: index,
-                  active_from_date: activeFromDate
-                },
-                is_active: true
-              });
-            }
-          });
-          
+                };
+                if (dayType) schedule.day_type = dayType;
+                routinesToInsert.push({ user_id: userId, title: trimmedTitle, schedule, is_active: true });
+              }
+            });
+          };
+          const mainDayType = split ? 'weekday' : null;
+          queue(morning, 'morning', mainDayType);
+          queue(night, 'night', mainDayType);
+          queue(daytime, 'daytime', mainDayType);
+          if (split) {
+            queue(weekend.morning || [], 'morning', 'weekend');
+            queue(weekend.night || [], 'night', 'weekend');
+            queue(weekend.daytime || [], 'daytime', 'weekend');
+          }
+
           // 재활성화할 루틴이 있으면 업데이트
           if (routinesToReactivate.length > 0) {
             console.log(`[Sync] 🔄 Reactivating ${routinesToReactivate.length} existing routines`);
@@ -1415,7 +1507,8 @@ export async function renderGoals() {
             return routines && (
               (routines.morning && routines.morning.length > 0) ||
               (routines.daytime && routines.daytime.length > 0) ||
-              (routines.night && routines.night.length > 0)
+              (routines.night && routines.night.length > 0) ||
+              (routines.weekend_split && hasAny(readWeekend(routines)))
             );
           });
           
@@ -1450,10 +1543,11 @@ export async function renderGoals() {
             const month = date.getMonth() + 1;
             
             const routines = plan.daily_routines;
-            const totalCount = 
-              (routines.morning?.length || 0) + 
-              (routines.daytime?.length || 0) + 
-              (routines.night?.length || 0);
+            const totalCount =
+              (routines.morning?.length || 0) +
+              (routines.daytime?.length || 0) +
+              (routines.night?.length || 0) +
+              (routines.weekend_split ? SLOT_KEYS.reduce((n, k) => n + readWeekend(routines)[k].length, 0) : 0);
             
             const card = document.createElement('div');
             card.className = 'past-month-card';
@@ -1539,6 +1633,20 @@ export async function renderGoals() {
           document.getElementById('detail-night-section').style.display = 'none';
         }
         
+        // 주말 루틴
+        const wkList = document.getElementById('detail-weekend-list');
+        const wkSection = document.getElementById('detail-weekend-section');
+        if (wkList && wkSection) {
+          const w = readWeekend(routines);
+          const rows = routines.weekend_split
+            ? SLOT_KEYS.flatMap((k) => w[k].map((title, i) => `${SLOT_LABEL[k]} ${i + 1}. ${title}`))
+            : [];
+          wkList.innerHTML = '';
+          rows.forEach((text) => { const li = document.createElement('li'); li.textContent = text; wkList.appendChild(li); });
+          wkSection.classList.toggle('d-none', rows.length === 0);
+          wkSection.style.display = rows.length ? 'block' : 'none';
+        }
+
         // 선택한 루틴 데이터 저장 (복사 시 사용)
         window._selectedRoutinesToCopy = {
           month_start: plan.month_start,
@@ -1577,17 +1685,19 @@ export async function renderGoals() {
           }
           
           const routines = selected.routines;
-          const totalRoutines = 
-            (routines.morning?.length || 0) + 
-            (routines.daytime?.length || 0) + 
-            (routines.night?.length || 0);
+          const totalRoutines =
+            (routines.morning?.length || 0) +
+            (routines.daytime?.length || 0) +
+            (routines.night?.length || 0) +
+            (routines.weekend_split ? SLOT_KEYS.reduce((n, k) => n + readWeekend(routines)[k].length, 0) : 0);
           
           // 모달 닫기
           document.getElementById('past-routines-modal').style.display = 'none';
           
           // 현재 월 루틴이 있는지 확인
-          if (morningRoutines.length > 0 || daytimeRoutines.length > 0 || nightRoutines.length > 0) {
-            const totalCurrent = morningRoutines.length + daytimeRoutines.length + nightRoutines.length;
+          if (morningRoutines.length > 0 || daytimeRoutines.length > 0 || nightRoutines.length > 0 || (weekendSplit && hasAny(wkRoutines))) {
+            const totalCurrent = morningRoutines.length + daytimeRoutines.length + nightRoutines.length +
+              (weekendSplit ? SLOT_KEYS.reduce((n, k) => n + (wkRoutines[k] || []).length, 0) : 0);
             
             const confirmed = await confirmDialog(
               `이미 이번 달 루틴이 ${totalCurrent}개 있습니다.\n\n` +
@@ -1662,7 +1772,9 @@ export async function renderGoals() {
           morningRoutines = routines.morning || [];
           daytimeRoutines = routines.daytime || [];
           nightRoutines = routines.night || [];
-          
+          weekendSplit = !!routines.weekend_split;
+          wkRoutines = readWeekend(routines);
+
           toast(`✅ ${selected.year}년 ${selected.month}월 루틴이 복사되었습니다!`);
           
           displayRoutines();
@@ -1695,8 +1807,11 @@ export async function renderGoals() {
       // 이벤트 리스너 (중복 방지)
       // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
       const handleEditRoutines = () => switchToEditMode();
-      const handleCancelEdit = () => {
-        // 루틴 있든 없든 보기 모드로 전환 (빈 상태 표시)
+      const handleCancelEdit = async () => {
+        // 저장하지 않은 토글 변경을 버리고, 저장된 상태를 다시 읽어 보기 모드로 전환
+        weekendSplit = false;
+        wkRoutines = { morning: [], daytime: [], night: [] };
+        await loadRoutines();
         displayRoutines();
       };
       const handleSaveRoutines = () => saveRoutines();
@@ -1803,6 +1918,38 @@ export async function renderGoals() {
         } else if (moveDownBtn && moveDownBtn.dataset.type === 'daytime') {
           const index = parseInt(moveDownBtn.dataset.index);
           moveRoutineDown('daytime', index);
+        }
+      });
+
+      // 주말 루틴 따로 쓰기 토글 (저장 전까지는 화면에서만 바뀐다)
+      const splitToggle = document.getElementById('weekend-split-toggle');
+      if (splitToggle && !splitToggle.dataset.bound) {
+        splitToggle.dataset.bound = '1';
+        splitToggle.addEventListener('change', () => {
+          weekendSplit = splitToggle.checked;
+          applySplitVisibility();
+          if (window.lucide?.createIcons) window.lucide.createIcons();
+        });
+      }
+
+      SLOT_KEYS.forEach((k) => {
+        const type = `wk-${k}`;
+        const addBtn = document.getElementById(`add-${type}-routine-btn`);
+        if (addBtn && !addBtn.dataset.bound) {
+          addBtn.dataset.bound = '1';
+          addBtn.addEventListener('click', () => addRoutineInput(type));
+        }
+        const list = document.getElementById(`${type}-routines-list`);
+        if (list && !list.dataset.bound) {
+          list.dataset.bound = '1';
+          list.addEventListener('click', (e) => {
+            const removeBtn = e.target.closest('.remove-routine-btn');
+            const moveUpBtn = e.target.closest('.move-routine-up');
+            const moveDownBtn = e.target.closest('.move-routine-down');
+            if (removeBtn && removeBtn.dataset.type === type) removeRoutineInput(type, parseInt(removeBtn.dataset.index));
+            else if (moveUpBtn && moveUpBtn.dataset.type === type) moveRoutineUp(type, parseInt(moveUpBtn.dataset.index));
+            else if (moveDownBtn && moveDownBtn.dataset.type === type) moveRoutineDown(type, parseInt(moveDownBtn.dataset.index));
+          });
         }
       });
 

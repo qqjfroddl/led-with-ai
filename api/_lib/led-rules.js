@@ -109,6 +109,13 @@ export function isRoutineDue(routine, date) {
   const deletedAt = routine.deleted_at?.substring(0, 10);
   if (deletedAt && deletedAt <= date) return false;
 
+  // 주중·주말 루틴 구분 (src/utils/routineDayType.js와 같은 규칙)
+  if (schedule.day_type === 'weekday' || schedule.day_type === 'weekend') {
+    const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+    const weekend = dow === 0 || dow === 6;
+    if ((schedule.day_type === 'weekend') !== weekend) return false;
+  }
+
   if (schedule.type === 'daily') return true;
   if (schedule.type === 'weekly') {
     const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
