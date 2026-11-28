@@ -1,7 +1,6 @@
 import { toast } from '../utils/toast.js';
 import { signOut } from '../utils/auth.js';
 import { formatSelectedDate } from '../state/dateState.js';
-import { themeMenuHtml } from '../theme.js';
 
 /**
  * 네비게이션 바 렌더링 (헤더 포함)
@@ -36,6 +35,13 @@ export async function renderNavigation(currentRoute, profile) {
         { path: '/weekly', label: '주간', icon: 'calendar-days' },
         { path: '/monthly', label: '월간', icon: 'calendar-range' },
         { path: '/yearly', label: '연간', icon: 'calendar-check' }
+      ]
+    },
+    {
+      id: 'help',
+      label: '도움',
+      routes: [
+        { path: '/help', label: '사용 방법', icon: 'circle-help' }
       ]
     }
   ];
@@ -184,7 +190,43 @@ export async function renderNavigation(currentRoute, profile) {
     </div>
   ` : '';
 
-  return `
+  // 인생관리 2.0 메뉴: PC 왼쪽 사이드바(기본)·위 가로 메뉴, 폰 아래 탭(기본)·위 — 무엇을 보일지는 shell.css가 data-menu/data-mmenu로 고른다
+  const sideHtml = `
+    <aside class="app-side" aria-label="메뉴">
+      <a href="#/today" class="side-brand"><i data-lucide="sparkles"></i><span>인생관리시스템</span></a>
+      ${navGroups.map((group) => `
+        <div class="side-group" data-group="${group.id}">
+          <div class="side-label">${group.label}</div>
+          ${group.routes.map((route) => {
+            const on = currentRoute === route.path || ((route.path === '/weekly' || route.path === '/monthly') && currentRoute === '/reports');
+            return route.external
+              ? `<a href="${route.url}" target="_blank" rel="noopener noreferrer" class="side-item nav-item-external" data-route="${route.path}" data-external-url="${route.url}"><i data-lucide="${route.icon}"></i><span>${route.label}</span></a>`
+              : `<a href="#${route.path}" class="side-item${on ? ' is-on' : ''}" data-route="${route.path}"${on ? ' aria-current="page"' : ''}><i data-lucide="${route.icon}"></i><span>${route.label}</span></a>`;
+          }).join('')}
+        </div>`).join('')}
+    </aside>`;
+
+  // 폰 아래 탭 4개: 계획·리뷰는 하위 메뉴 시트를 연다
+  const TABS = [
+    { id: 'plan', label: '계획', icon: 'map', sheet: true },
+    { id: 'do', label: '오늘', icon: 'sun', href: '#/today' },
+    { id: 'see', label: '리뷰', icon: 'calendar-days', sheet: true },
+    { id: 'help', label: '사용법', icon: 'circle-help', href: '#/help' },
+  ];
+  const tabHtml = TABS.map((t) => {
+    const on = activeGroupId === t.id;
+    return t.sheet
+      ? `<button type="button" class="tab-item${on ? ' is-on' : ''}" data-tab-sheet="${t.id}" aria-expanded="false" aria-controls="app-sheet-${t.id}"><i data-lucide="${t.icon}"></i><span>${t.label}</span></button>`
+      : `<a href="${t.href}" class="tab-item${on ? ' is-on' : ''}"${on ? ' aria-current="page"' : ''}><i data-lucide="${t.icon}"></i><span>${t.label}</span></a>`;
+  }).join('');
+  const sheetsHtml = navGroups.filter((g) => g.id === 'plan' || g.id === 'see').map((g) => `
+    <div class="app-sheet" id="app-sheet-${g.id}" hidden>
+      <div class="app-sheet-title">${g.label}</div>
+      ${g.routes.map((r) => `<a href="#${r.path}" class="sheet-item${currentRoute === r.path ? ' is-on' : ''}"><i data-lucide="${r.icon}"></i><span>${r.label}</span></a>`).join('')}
+    </div>`).join('');
+  const tabbarHtml = `<nav class="app-tabbar" aria-label="메뉴">${sheetsHtml}<div class="app-tabbar-row">${tabHtml}</div></nav>`;
+
+  return sideHtml + tabbarHtml + `
     <div class="app-header-container">
       <!-- 1줄: 브랜드 + 사용자 정보 -->
       <div class="app-header-top">
@@ -200,7 +242,9 @@ export async function renderNavigation(currentRoute, profile) {
             }
             <span class="user-name">${userName}</span>
           </div>
-          ${themeMenuHtml()}
+          <button type="button" class="look-btn" data-look-open aria-expanded="false" aria-controls="look-panel" title="화면 꾸미기">
+            <i data-lucide="palette"></i><span class="look-btn-text">꾸미기</span>
+          </button>
           <button id="logout-btn" class="btn btn-secondary" onclick="window.handleNavigationLogout && window.handleNavigationLogout()">
             로그아웃
           </button>

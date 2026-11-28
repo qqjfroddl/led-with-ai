@@ -1,0 +1,196 @@
+// 도움 › 사용 방법 (/help)
+// 정본 시안: _preview/인생관리_오늘화면꾸미기_시안.html 의 renderHelp()
+// 문구는 위키 「인생관리시스템/방법론」 기준 초안 — 책·강의 표현 최종 확정은 소장님·세중 선배
+// 데이터를 읽지 않는 정적 화면이라 DB·로그인 의존이 없다.
+import '../styles/help.css';
+
+// ── 영상 자리 ─────────────────────────────────────────────
+// 유튜브 사용법 영상: 영상 ID(예: 'dQw4w9WgXcQ')만 넣으면 맨 위에 나온다. null이면 「준비 중」 자리.
+export const YOUTUBE_ID = null;
+
+// 짧은 클립(소리 없는 반복 영상, MP4 권장). src에 파일 경로(예: '/help/routine.mp4')를 넣으면 재생된다.
+// null이면 「영상 준비 중」 회색 자리. phone: true면 세로(폰) 비율 자리.
+export const CLIPS = [
+  { id: 'routine', title: '루틴 관리', caption: '「오늘 루틴 ›」 제목 → 영역 고르기 → 알림 켜기 → 저장', src: null },
+  { id: 'timer', title: '집중 타이머', caption: '집중 타이머: 시간·할 일 고르기 → 시작 → 끝나면 직접 체크', src: null },
+  { id: 'quote', title: '오늘의 문장', caption: '오늘의 문장: 묶음 고르기 · 다른 문장 · 내 문장 넣기', src: null },
+  { id: 'deco-look', title: '꾸미기(색·테마)', caption: '바탕 테마 · 포인트 색 · 체크 모양 바꾸기', src: null },
+  { id: 'deco-layout', title: '꾸미기(카드 배치)', caption: '카드 순서 · 왼쪽/오른쪽 · 숨기기', src: null },
+  { id: 'phone-menu', title: '스마트폰 메뉴', caption: '스마트폰: 아래 시트로 꾸미기 · 메뉴 위/아래', src: null, phone: true },
+];
+
+const SECTIONS = [
+  ['help-what', '인생관리시스템이란'],
+  ['help-day', '하루 흐름'],
+  ['help-where', '무엇을 어디에 적나'],
+  ['help-today', '오늘 화면 쓰는 법'],
+  ['help-deco', '꾸미기'],
+  ['help-noti', '알림 받기'],
+  ['help-faq', '자주 묻는 질문'],
+];
+
+// 오늘 할일 4영역 — 앱 전체와 같은 카테고리 토큰
+const AREAS = [
+  { id: 'work', label: 'Work', desc: '복잡하고 집중이 필요한 일' },
+  { id: 'job', label: 'Job', desc: '간단하고 수시로 생기는 일 — 쌓이면 골치 아파집니다' },
+  { id: 'growth', label: 'Growth', desc: '자기계발' },
+  { id: 'personal', label: 'Personal', desc: '나와 가족의 일' },
+];
+
+// 아이콘은 인라인 SVG (vendor.js 아이콘 등록을 건드리지 않기 위해)
+const svg = (d, size = 18) =>
+  `<svg class="help-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON_PLAY = '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>';
+const ICON_FILM = '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>';
+const ICON_BACK = '<path d="M15 18l-6-6 6-6"/>';
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function clipFigure(id) {
+  const c = CLIPS.find((x) => x.id === id);
+  if (!c) return '';
+  const media = c.src
+    ? `<video src="${esc(c.src)}" muted loop playsinline autoplay preload="metadata" aria-label="${esc(c.caption)}"></video>`
+    : `<div class="help-clip-empty" role="img" aria-label="${esc(c.title)} 영상 준비 중">${svg(ICON_FILM, 22)}<span>영상 준비 중</span><small>${esc(c.title)}</small></div>`;
+  return `<figure class="help-clip${c.phone ? ' is-phone' : ''}" data-clip="${esc(c.id)}">${media}<figcaption>${esc(c.caption)}</figcaption></figure>`;
+}
+
+function youtubeBlock() {
+  if (YOUTUBE_ID) {
+    return `<div class="help-yt"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(YOUTUBE_ID)}?rel=0" title="인생관리 앱 사용법 영상" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  }
+  return `<div class="help-video">
+      <span class="help-video-ic">${svg(ICON_PLAY, 18)}</span>
+      <div class="help-video-text"><b>처음이라면 5분 영상부터</b><span>소장님이 직접 설명하는 사용법 영상이 여기에 들어갑니다.</span></div>
+      <span class="help-badge">준비 중</span>
+    </div>`;
+}
+
+export async function renderHelp() {
+  const html = `<div class="help-page">
+    <header class="help-head">
+      <a class="help-back" href="#/today">${svg(ICON_BACK, 16)}<span>오늘로</span></a>
+      <h1 class="help-title">사용 방법</h1>
+      <p class="help-lead">처음이라면 위에서부터 5분만 읽어 보세요. 움직이는 그림을 보면 어디를 누르는지 바로 알 수 있습니다.</p>
+    </header>
+
+    ${youtubeBlock()}
+
+    <nav class="help-toc" aria-label="사용 방법 목차">
+      ${SECTIONS.map(([id, t], i) => `<button type="button" class="help-toc-chip" data-target="${id}">${i + 1}. ${t}</button>`).join('')}
+    </nav>
+
+    <section class="help-sec" id="help-what" aria-labelledby="help-what-h">
+      <h2 id="help-what-h" tabindex="-1">1. 인생관리시스템이란</h2>
+      <p class="help-big">관심을 관리하며 저항을 이기고, 나만의 <b>뿌듯한 하루</b>를 만드는 시스템입니다.</p>
+      <p>시간은 통제할 수 없지만, 그 시간 속에서 어디에 관심을 둘지는 정할 수 있습니다. 하기 싫은 마음(저항)은 의지로 버티지 않고 세 가지 힘으로 이깁니다.</p>
+      <div class="help-3">
+        <div><b>적고</b><span>머릿속 일을 눈에 보이게 적습니다</span></div>
+        <div><b>쪼개고</b><span>크고 막막한 일은 작게 나눕니다</span></div>
+        <div><b>분출하라</b><span>짧은 마감을 정하고 타이머로 몰입합니다</span></div>
+      </div>
+      <h3 class="help-h3">내 관심 지도(9블록)</h3>
+      <p>오래 붙들고 갈 관심 키워드 아홉 개를 적는 지도입니다. <b>자기계발 · 가족/관계 · 업무/재정</b> 세 영역에 세 개씩, 3×3으로 놓고 블록마다 올해 목표를 하나씩 정합니다. 여기서 시작해 오늘 할일까지 한 줄로 이어집니다.</p>
+      <ol class="help-chain" aria-label="9블록에서 오늘 할일까지">
+        <li>9블록</li><li>올해 목표</li><li>이번 달 실천계획</li><li>오늘 할일</li>
+      </ol>
+      <p class="help-sub">메뉴 「계획 › 한눈에 보기」에서 지도를 채웁니다.</p>
+    </section>
+
+    <section class="help-sec" id="help-day" aria-labelledby="help-day-h">
+      <h2 id="help-day-h" tabindex="-1">2. 하루 흐름</h2>
+      <ol class="help-steps">
+        <li><b>전날 밤 또는 아침</b> — 오늘 할일을 적습니다. 자기 전에 적으면 걱정이 노트로 옮겨가 잠도 편합니다.</li>
+        <li><b>아침</b> — 모닝 루틴을 체크하고, 가장 무거운 Work 일부터 시작합니다.</li>
+        <li><b>낮</b> — 하기 싫은 일일수록 <b>집중 타이머</b>를 5분만 걸고 시작합니다. 시작하면 이어서 하게 됩니다.</li>
+        <li><b>밤</b> — 하루 성찰 4가지(감사한 일·잘한 일·아쉬운 일·내일의 다짐)를 2~5분 적습니다.</li>
+        <li><b>토요일</b> — 「리뷰 › 주간」을 보며 한 주를 돌아봅니다. 달과 해가 끝나면 「월간」·「연간」도 엽니다.</li>
+      </ol>
+    </section>
+
+    <section class="help-sec" id="help-where" aria-labelledby="help-where-h">
+      <h2 id="help-where-h" tabindex="-1">3. 무엇을 어디에 적나</h2>
+      <p>헷갈릴 때는 이렇게 물어보세요. <b>「끝나고 남는 게 있나?」</b> 있으면 반복업무나 할일, 했는지만 중요하면 루틴입니다.</p>
+      <div class="help-table">
+        <table>
+          <caption class="help-sr">루틴·반복업무·할일·프로젝트 구분</caption>
+          <thead><tr><th scope="col">구분</th><th scope="col">무엇인가</th><th scope="col">예시</th><th scope="col">어디서</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">루틴</th><td data-label="무엇인가">매일(또는 정한 요일) 하는 습관. 했다·안 했다만 체크</td><td data-label="예시">물 한 잔, 메일함 비우기, 감사 3줄</td><td data-label="어디서">계획 › 목표관리 › 루틴</td></tr>
+            <tr><th scope="row">반복업무</th><td data-label="무엇인가">정해진 주기마다 돌아오고, 끝내면 결과물이 남는 일</td><td data-label="예시">매주 금요일 주간보고, 매월 1일 정산</td><td data-label="어디서">계획 › 반복업무</td></tr>
+            <tr><th scope="row">할일</th><td data-label="무엇인가">오늘 할 일. 4영역으로 나눕니다</td><td data-label="예시">보고서 초안, 고객 메일 회신</td><td data-label="어디서">오늘 › 오늘 할일</td></tr>
+            <tr><th scope="row">프로젝트</th><td data-label="무엇인가">시작과 끝이 분명한 큰 일. 작게 쪼개서 할일로 내립니다</td><td data-label="예시">책 쓰기, 이사 준비</td><td data-label="어디서">계획 › 프로젝트</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="help-sub">올해 붙들 관심과 목표는 표 바깥, 「계획 › 한눈에 보기」의 9블록에 적습니다.</p>
+      <div class="help-areas">
+        ${AREAS.map((a) => `<div data-area="${a.id}"><b>${a.label}</b><span>${a.desc}</span></div>`).join('')}
+      </div>
+      <p class="help-sub">루틴에도 이 4영역 색을 붙일 수 있습니다(루틴 관리 › 영역). 고르지 않아도 됩니다.</p>
+      ${clipFigure('routine')}
+    </section>
+
+    <section class="help-sec" id="help-today" aria-labelledby="help-today-h">
+      <h2 id="help-today-h" tabindex="-1">4. 오늘 화면 쓰는 법</h2>
+      <ul class="help-list">
+        <li><b>체크</b> — 루틴과 할일 앞의 동그라미를 누릅니다. 한 번 더 누르면 풀립니다.</li>
+        <li><b>오늘 루틴 ›</b> — 제목을 누르면 루틴 관리로 갑니다. 시각·알림·타이머 분·영역·성찰 연결을 여기서 정합니다.</li>
+        <li><b>집중 타이머</b> — 시간(3~50분)과 할 일을 고르고 시작합니다. 끝나면 「다 끝났어요」로 직접 체크하거나 「한 세트 더」를 누릅니다. 한 시간은 할일 옆에 ⏱ 40분처럼 쌓입니다.</li>
+        <li><b>루틴 옆 ▶</b> — 「집중 25분」처럼 시간이 정해진 루틴은 ▶로 바로 타이머를 시작합니다.</li>
+        <li><b>하루 성찰</b> — 저장하면 「성찰 연결」을 켠 루틴(예: 성찰노트)이 자동으로 체크됩니다.</li>
+        <li><b>오늘의 문장</b> — 인생관리·명언·성경·내 문장 중에서 고릅니다. 하루 한 문장, 「다른 문장」으로 넘깁니다.</li>
+      </ul>
+      <div class="help-clips">${clipFigure('timer')}${clipFigure('quote')}</div>
+    </section>
+
+    <section class="help-sec" id="help-deco" aria-labelledby="help-deco-h">
+      <h2 id="help-deco-h" tabindex="-1">5. 꾸미기</h2>
+      <p>오늘 화면 오른쪽 위 <b>꾸미기</b>를 누르면 바로 옆(스마트폰은 아래)에서 바꾸면서 결과를 볼 수 있습니다.</p>
+      <ul class="help-list">
+        <li>카드 순서·왼쪽/오른쪽 위치·숨기기·처음부터 접어 두기</li>
+        <li>메뉴 위치 — PC는 위/왼쪽, 스마트폰은 아래/위</li>
+        <li>바탕 테마, 포인트 색, 체크 모양, 큰 날짜, 오늘의 문장 묶음</li>
+      </ul>
+      <p class="help-sub">꾸미기 설정은 기기마다 따로 저장됩니다. 「처음 상태로」를 누르면 되돌릴 수 있습니다.</p>
+      <div class="help-clips">${clipFigure('deco-look')}${clipFigure('deco-layout')}</div>
+      ${clipFigure('phone-menu')}
+    </section>
+
+    <section class="help-sec" id="help-noti" aria-labelledby="help-noti-h">
+      <h2 id="help-noti-h" tabindex="-1">6. 알림 받기 <span class="help-badge">준비 중</span></h2>
+      <ol class="help-steps">
+        <li><b>아이폰</b> — 사파리에서 공유 버튼 › 「홈 화면에 추가」를 누르고, 홈 화면 아이콘으로 앱을 엽니다. 처음 열 때 「알림 허용」을 누릅니다.</li>
+        <li><b>안드로이드</b> — 앱에 처음 들어갈 때 「알림 허용」을 누릅니다.</li>
+        <li>루틴 관리에서 루틴마다 시각을 정하고 🔔 알림을 켭니다.</li>
+      </ol>
+    </section>
+
+    <section class="help-sec" id="help-faq" aria-labelledby="help-faq-h">
+      <h2 id="help-faq-h" tabindex="-1">7. 자주 묻는 질문</h2>
+      <details><summary>오늘 못 한 일은 어떻게 하나요?</summary><p>자책하지 말고 다시 배치합니다. 내일로 미루기(이월), 날짜 바꾸기(연기), 안 하기로 정하기(취소) 중에서 고르세요. 결국은 오늘만 잘 살면 됩니다.</p></details>
+      <details><summary>루틴이 너무 많아서 다 못 해요.</summary><p>실패하기 어려울 정도로 작게 줄이세요. 「독서 30분」 대신 「책 1쪽」부터 시작하면 됩니다. 66일 꾸준히 하면 습관이 됩니다.</p></details>
+      <details><summary>하기 싫은 일이 자꾸 밀려요.</summary><p>가치 있는 일일수록 저항이 큽니다. 준비를 다 하려 하지 말고 타이머 5분부터 거세요.</p></details>
+      <details><summary>꾸민 화면이 다른 기기에서는 달라요.</summary><p>꾸미기는 기기마다 따로 저장됩니다. 폰과 PC를 각각 편하게 맞춰 쓰세요.</p></details>
+      <details><summary>9블록과 목표관리는 어떻게 다른가요?</summary><p>9블록(「계획 › 한눈에 보기」)은 오래 붙들 관심과 올해 목표를 한 장에 보는 지도입니다. 지금까지 쓰던 연간 목표·월간 계획·루틴은 「계획 › 목표관리」에 그대로 있습니다.</p></details>
+    </section>
+  </div>`;
+
+  return {
+    html,
+    onMount: () => {
+      const root = document.querySelector('.help-page');
+      if (!root) return;
+      // 해시 라우터(#/경로)와 부딪히지 않도록 목차는 앵커 대신 버튼 + 스크롤로 이동한다
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      root.querySelector('.help-toc')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-target]');
+        if (!btn) return;
+        const sec = document.getElementById(btn.dataset.target);
+        if (!sec) return;
+        sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        sec.querySelector('h2')?.focus({ preventScroll: true });
+      });
+    },
+  };
+}

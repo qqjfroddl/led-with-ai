@@ -42,13 +42,13 @@
     (function () {
       try {
         var t = localStorage.getItem('led-theme');
-        if (!/^(paper|warm|white|night|auto)$/.test(t || '')) t = 'paper';
+        if (!/^(koikos|koikos-night|paper|warm|white|night|auto)$/.test(t || '')) t = 'koikos';
         var d = document.documentElement;
         d.setAttribute('data-theme', t);
-        var dark = t === 'night' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+        var dark = t === 'night' || t === 'koikos-night' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
         if (dark) d.classList.add('is-dark');
         var m = document.querySelector('meta[name="theme-color"]');
-        if (m) m.setAttribute('content', dark ? '#1B1815' : t === 'white' ? '#FFFFFF' : t === 'warm' ? '#FBF8F3' : '#F8F4EC');
+        if (m) m.setAttribute('content', t === 'koikos-night' ? '#16182A' : dark ? '#1B1815' : t === 'white' ? '#FFFFFF' : t === 'warm' ? '#FBF8F3' : t === 'koikos' ? '#F2F1EF' : '#F8F4EC');
       } catch (e) {}
     })();
   </script>

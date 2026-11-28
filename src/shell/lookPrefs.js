@@ -1,0 +1,132 @@
+// 꾸미기 설정(기기별) — 순수 로직. DOM·localStorage에 직접 닿지 않는다(테스트 대상).
+// 저장은 readLook/saveLook에 storage를 넘겨서 한다. 테마는 theme.js(led-theme)가 따로 맡는다.
+// 시안: AI-Team/_preview/인생관리_오늘화면꾸미기_시안.html (v11, 소장님 확인 2026-11-28)
+
+export const LOOK_KEY = 'led-look';
+export const LOOK_VERSION = 1;
+
+/** 포인트 색 6 — 테마 위에 덮어쓴다. light/dark 두 값(밤 테마에서 읽히게) */
+export const ACCENTS = [
+  { id: 'teal', label: '청록', light: '#3C6D71', dark: '#7FB3B8' },
+  { id: 'navy', label: '남색', light: '#2E3142', dark: '#C9CBD3' },
+  { id: 'forest', label: '숲', light: '#2F7A4D', dark: '#7FBF9A' },
+  { id: 'amber', label: '호박', light: '#9A5A0A', dark: '#F0C27A' },
+  { id: 'plum', label: '자두', light: '#5E5A8F', dark: '#B4B0DE' },
+  { id: 'terracotta', label: '테라코타', light: '#B5582D', dark: '#E0976E' },
+];
+
+export const CHECKS = [
+  { id: 'basic', label: '기본', sample: '✓' },
+  { id: 'stamp', label: '도장', sample: '㊞' },
+  { id: 'heart', label: '하트', sample: '♥' },
+  { id: 'star', label: '별', sample: '★' },
+];
+
+/** 오늘 화면 카드. widget = 켜고 끄는 부가 카드 */
+export const CARDS = [
+  { id: 'routine', label: '오늘 루틴' },
+  { id: 'todo', label: '오늘 할일' },
+  { id: 'refl', label: '하루 성찰' },
+  { id: 'timer', label: '집중 타이머', widget: true },
+  { id: 'photo', label: '사진', widget: true },
+];
+
+export const DEFAULT_LOOK = Object.freeze({
+  v: LOOK_VERSION,
+  menu: 'side',      // PC: side(왼쪽 사이드바) | top(위 가로 메뉴) — 소장님 결정 2026-11-28
+  mmenu: 'bottom',   // 폰: bottom(아래 탭) | top
+  accent: null,      // null = 테마 기본 포인트
+  check: 'basic',
+  bigDate: false,
+  cols: 2,           // PC 오늘 화면 칸 수(1|2). 폰은 늘 1칸
+  cards: [
+    { id: 'routine', col: 'L', show: true, folded: false },
+    { id: 'todo', col: 'R', show: true, folded: false },
+    { id: 'timer', col: 'R', show: true, folded: false },
+    { id: 'refl', col: 'L', show: true, folded: false },
+    { id: 'photo', col: 'R', show: false, folded: false },
+  ],
+});
+
+const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/** 저장값을 믿지 않고 늘 정상 모양으로 — 모르는 값은 기본값, 빠진 카드는 기본 위치로 채운다 */
+export function normalizeLook(raw) {
+  const d = clone(DEFAULT_LOOK);
+  if (!raw || typeof raw !== 'object') return d;
+  const out = {
+    v: LOOK_VERSION,
+    menu: oneOf(raw.menu, ['side', 'top'], d.menu),
+    mmenu: oneOf(raw.mmenu, ['bottom', 'top'], d.mmenu),
+    accent: ACCENTS.some((a) => a.id === raw.accent) ? raw.accent : null,
+    check: oneOf(raw.check, CHECKS.map((c) => c.id), d.check),
+    bigDate: raw.bigDate === true,
+    cols: raw.cols === 1 ? 1 : 2,
+    cards: [],
+  };
+  const known = new Set(CARDS.map((c) => c.id));
+  const seen = new Set();
+  for (const c of Array.isArray(raw.cards) ? raw.cards : []) {
+    if (!c || !known.has(c.id) || seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.cards.push({ id: c.id, col: c.col === 'R' ? 'R' : 'L', show: c.show !== false, folded: c.folded === true });
+  }
+  for (const c of d.cards) if (!seen.has(c.id)) out.cards.push(c); // 새 카드가 생기면 기본값으로 끝에
+  // 핵심 카드(루틴·할일)는 숨길 수 없다 — 숨기면 앱의 본래 기능이 사라진다
+  for (const c of out.cards) if (c.id === 'routine' || c.id === 'todo') c.show = true;
+  return out;
+}
+
+export function readLook(storage) {
+  try { return normalizeLook(JSON.parse(storage?.getItem(LOOK_KEY) || 'null')); } catch { return normalizeLook(null); }
+}
+
+export function saveLook(storage, look) {
+  const v = normalizeLook(look);
+  try { storage?.setItem(LOOK_KEY, JSON.stringify(v)); } catch { /* 사생활 모드·용량 초과 — 이번 화면에만 적용 */ }
+  return v;
+}
+
+/** 값 하나 바꾸기(불변) */
+export function setLook(look, key, value) {
+  return normalizeLook({ ...look, [key]: value });
+}
+
+/** 카드 속성 바꾸기 */
+export function setCard(look, id, patch) {
+  return normalizeLook({ ...look, cards: look.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
+}
+
+/** 카드를 같은 칸 안에서 위(-1)·아래(+1)로. 칸이 다른 카드는 건너뛴다(화면에 보이는 순서 기준) */
+export function moveCard(look, id, dir) {
+  const cards = look.cards.slice();
+  const i = cards.findIndex((c) => c.id === id);
+  if (i < 0) return normalizeLook(look);
+  const col = look.cols === 1 ? null : cards[i].col;
+  let j = i + dir;
+  while (j >= 0 && j < cards.length && col && cards[j].col !== col) j += dir;
+  if (j < 0 || j >= cards.length) return normalizeLook(look);
+  [cards[i], cards[j]] = [cards[j], cards[i]];
+  return normalizeLook({ ...look, cards });
+}
+
+/** 화면에 놓을 순서: cols=2면 L·R 두 줄, cols=1이면 한 줄(L 먼저 R 다음이 아니라 저장 순서 그대로) */
+export function layoutCards(look, { narrow = false } = {}) {
+  const shown = look.cards.filter((c) => c.show);
+  if (narrow || look.cols === 1) return { L: shown.map((c) => c.id), R: [] };
+  return { L: shown.filter((c) => c.col === 'L').map((c) => c.id), R: shown.filter((c) => c.col === 'R').map((c) => c.id) };
+}
+
+/** 포인트 색 덮어쓰기 값 — 테마가 밤이면 dark 값. null이면 덮어쓰지 않음 */
+export function accentVars(look, isDark) {
+  const a = ACCENTS.find((x) => x.id === look.accent);
+  if (!a) return null;
+  const c = isDark ? a.dark : a.light;
+  return {
+    '--t-accent': c,
+    '--t-accent-soft': `color-mix(in srgb, ${c} ${isDark ? 22 : 12}%, var(--t-surface))`,
+    '--t-accent-line': `color-mix(in srgb, ${c} ${isDark ? 45 : 32}%, var(--t-surface))`,
+    '--t-on-accent': isDark ? '#16182A' : '#FFFFFF',
+  };
+}

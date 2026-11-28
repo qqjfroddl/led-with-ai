@@ -9,6 +9,9 @@ import { getToday, getDDay } from '../utils/date.js';
 import { topDisplayOrder } from '../utils/todoOrder.js';
 import { loadCategoryOrder, saveCategoryOrder, normalizeCategoryOrder } from '../utils/categoryOrder.js';
 import { router } from '../router.js';
+import { arrangeToday } from '../shell/todayBoard.js';
+import { mountPhoto } from '../shell/photoWidget.js';
+import { mountTodayTimer } from '../shell/todayTimer.js';
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -32,7 +35,7 @@ export async function renderToday() {
             <i class="w-24px h-24px c-white sw-2_5" data-lucide="target"></i>
           </div>
           <div>
-            <div class="card-title c-accent fz-1_5rem m-0">오늘 루틴</div>
+            <a href="#/goals" class="card-title card-title-link c-accent fz-1_5rem m-0" title="루틴 고치기 — 목표관리 › 월간 데일리 루틴">오늘 루틴 <span aria-hidden="true">›</span></a>
           </div>
           <button id="toggle-routines" class="btn-icon bg-transparent bd-none p-0_25rem cur-pointer">
             <i class="w-20px h-20px c-accent" data-lucide="chevron-down"></i>
@@ -273,6 +276,32 @@ export async function renderToday() {
       </div>
     </div>
 
+    <!-- 집중 타이머 (꾸미기 위젯, 인생관리 2.0) -->
+    <div id="today-timer-section" class="card today-widget-card">
+      <div class="card-header d-flex jc-space-between ai-center pb-0_75rem mb-0_75rem">
+        <div class="d-flex ai-center gap-0_5rem">
+          <div class="card-title fz-1_25rem m-0">집중 타이머</div>
+          <button id="toggle-timer" class="btn-icon bg-transparent bd-none p-0_25rem cur-pointer" aria-label="집중 타이머 접기·펼치기">
+            <i class="w-20px h-20px" data-lucide="chevron-down"></i>
+          </button>
+        </div>
+      </div>
+      <div id="timer-content"></div>
+    </div>
+
+    <!-- 사진 (꾸미기 위젯, 기본 꺼짐) -->
+    <div id="today-photo-section" class="card today-widget-card" hidden>
+      <div class="card-header d-flex jc-space-between ai-center pb-0_75rem mb-0_75rem">
+        <div class="d-flex ai-center gap-0_5rem">
+          <div class="card-title fz-1_25rem m-0">사진</div>
+          <button id="toggle-photo" class="btn-icon bg-transparent bd-none p-0_25rem cur-pointer" aria-label="사진 접기·펼치기">
+            <i class="w-20px h-20px" data-lucide="chevron-down"></i>
+          </button>
+        </div>
+      </div>
+      <div id="photo-content"></div>
+    </div>
+
     <!-- Carry-over 모달 (미완료 할일 이월) -->
     <div class="d-none pos-fixed t-0 l-0 r-0 b-0 bg-rgba42_38_34_0_5 z-1000 ai-center jc-center fd-column" id="carryover-modal">
       <div class="bg-surface br-12px p-2rem maxw-600px w-90pct maxh-80vh ovy-auto sh-0-20px-60px-rgba42_38_34_0_3" id="carryover-modal-content" onclick="event.stopPropagation();">
@@ -376,12 +405,16 @@ export async function renderToday() {
       todoDatePickerInitialized = false;
       dragAndDropInitialized = false;
       
+      arrangeToday(); // 꾸미기: 카드 순서·좌우·숨김 (인생관리 2.0)
+      mountPhoto(document.getElementById('photo-content'));
+      mountTodayTimer(document.getElementById('timer-content'));
       // 루틴·할일·성찰은 서로 다른 영역에 그리므로 동시에 불러온다 (2026-09-13 P0-3: 직렬 대기 제거)
       await Promise.all([
         loadRoutines(selectedDate, profile),
         loadTodos(selectedDate, profile, timezone),
         loadReflection(selectedDate, profile),
       ]);
+      arrangeToday({ firstPaint: true }); // 「접어서 시작」은 루틴·할일을 그린 뒤에 적용(그리기가 펼쳐 놓으므로)
       
       // ✅ Lucide 렌더링 완료 후 이벤트 리스너 등록 (타이밍 보장)
       setTimeout(() => {
@@ -921,6 +954,10 @@ function setupEventHandlers(date, profile, timezone) {
   
   // 하루 성찰 토글
   setupToggle('toggle-reflection', 'reflection-content');
+
+  // 집중 타이머·사진 위젯 토글 (인생관리 2.0)
+  setupToggle('toggle-timer', 'timer-content');
+  setupToggle('toggle-photo', 'photo-content');
 
   // 하루 성찰 폼 열기
   const openReflectionForm = document.getElementById('open-reflection-form');

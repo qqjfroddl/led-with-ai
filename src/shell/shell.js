@@ -1,0 +1,185 @@
+// 앱 껍데기(인생관리 2.0): 꾸미기 설정 적용 · 꾸미기 패널 · 폰 아래 탭의 하위 메뉴 시트.
+// 메뉴 마크업은 components/navigation.js, 설정 규칙은 shell/lookPrefs.js, 테마는 theme.js가 맡는다.
+import '../styles/shell.css';
+import { THEMES, readSavedTheme, isDarkActive } from '../theme.js';
+import {
+  ACCENTS, CHECKS, CARDS, readLook, saveLook, setLook, setCard, moveCard, accentVars,
+} from './lookPrefs.js';
+
+const store = () => { try { return window.localStorage; } catch { return null; } };
+let look = readLook(store());
+let started = false;
+
+export const getLook = () => look;
+
+/** 설정을 문서에 건다 — CSS가 data-* 속성으로 메뉴 위치·체크 모양·큰 날짜를 고른다 */
+export function applyLook(next = look) {
+  look = next;
+  const root = document.documentElement;
+  root.dataset.menu = look.menu;
+  root.dataset.mmenu = look.mmenu;
+  root.dataset.check = look.check;
+  root.dataset.bigdate = look.bigDate ? '1' : '0';
+  const vars = accentVars(look, isDarkActive(readSavedTheme()));
+  for (const k of ['--t-accent', '--t-accent-soft', '--t-accent-line', '--t-on-accent']) {
+    if (vars) root.style.setProperty(k, vars[k]); else root.style.removeProperty(k);
+  }
+}
+
+function update(next) {
+  look = saveLook(store(), next);
+  applyLook(look);
+  renderPanelBody();
+  window.dispatchEvent(new CustomEvent('led-look-change', { detail: look }));
+}
+
+/** 앱 시작 시 한 번 */
+export function initShell() {
+  if (started) return;
+  started = true;
+  applyLook(look);
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (isPanelOpen()) closePanel();
+    closeSheet();
+  });
+  // 테마가 바뀌면(밤↔낮) 포인트 색 덮어쓰기를 다시 계산한다. theme.js의 클릭 처리 뒤에 돈다
+  document.addEventListener('click', (e) => { if (e.target.closest?.('[data-theme-pick]')) setTimeout(() => { applyLook(); renderPanelBody(); }, 0); });
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook()); } catch { /* 구형 브라우저 */ }
+  window.addEventListener('hashchange', () => { closeSheet(); if (matchMedia('(max-width: 767px)').matches) closePanel(); });
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 폰 아래 탭 → 하위 메뉴 시트
+function closeSheet() {
+  document.querySelectorAll('.app-sheet').forEach((s) => { s.hidden = true; });
+  document.querySelectorAll('[data-tab-sheet]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
+
+function onDocClick(e) {
+  const tab = e.target.closest?.('[data-tab-sheet]');
+  if (tab) {
+    const sheet = document.getElementById(`app-sheet-${tab.dataset.tabSheet}`);
+    const open = sheet?.hidden;
+    closeSheet();
+    if (sheet && open) { sheet.hidden = false; tab.setAttribute('aria-expanded', 'true'); sheet.querySelector('a')?.focus(); }
+    return;
+  }
+  if (!e.target.closest?.('.app-sheet')) closeSheet();
+
+  if (e.target.closest?.('[data-look-open]')) { isPanelOpen() ? closePanel() : openPanel(); return; }
+  if (e.target.closest?.('[data-look-close]')) { closePanel(); return; }
+  const set = e.target.closest?.('[data-look-set]');
+  if (set) {
+    const [key, raw] = [set.dataset.lookSet, set.dataset.value];
+    const value = raw === 'null' ? null : raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? Number(raw) : raw;
+    update(setLook(look, key, value));
+    return;
+  }
+  const card = e.target.closest?.('[data-card-act]');
+  if (card) {
+    const { cardAct: act, card: id } = card.dataset;
+    const c = look.cards.find((x) => x.id === id);
+    if (act === 'up') update(moveCard(look, id, -1));
+    else if (act === 'down') update(moveCard(look, id, 1));
+    else if (act === 'col') update(setCard(look, id, { col: c.col === 'L' ? 'R' : 'L' }));
+    else if (act === 'show') update(setCard(look, id, { show: !c.show }));
+    else if (act === 'fold') update(setCard(look, id, { folded: !c.folded }));
+  }
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 꾸미기 패널 (PC: 오른쪽에 붙어 본문을 민다 / 폰: 아래 시트)
+const isPanelOpen = () => document.documentElement.classList.contains('look-open');
+
+function ensurePanel() {
+  let el = document.getElementById('look-panel');
+  if (el) return el;
+  el = document.createElement('aside');
+  el.id = 'look-panel';
+  el.className = 'look-panel';
+  el.setAttribute('aria-label', '꾸미기');
+  el.hidden = true;
+  el.innerHTML = `
+    <div class="look-head">
+      <h2>꾸미기</h2>
+      <button type="button" class="look-x" data-look-close aria-label="꾸미기 닫기">닫기</button>
+    </div>
+    <p class="look-note">이 기기에만 저장됩니다. 다른 기기에서는 따로 고르세요.</p>
+    <div id="look-body"></div>`;
+  document.body.appendChild(el);
+  return el;
+}
+
+function openPanel() {
+  const el = ensurePanel();
+  renderPanelBody();
+  el.hidden = false;
+  document.documentElement.classList.add('look-open');
+  document.querySelectorAll('[data-look-open]').forEach((b) => b.setAttribute('aria-expanded', 'true'));
+  el.querySelector('button')?.focus();
+}
+
+function closePanel() {
+  const el = document.getElementById('look-panel');
+  if (el) el.hidden = true;
+  document.documentElement.classList.remove('look-open');
+  document.querySelectorAll('[data-look-open]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
+
+const chip = (key, value, label, on, extra = '') =>
+  `<button type="button" class="look-chip${on ? ' is-on' : ''}" data-look-set="${key}" data-value="${value}" aria-pressed="${on}" ${extra}>${label}</button>`;
+
+function renderPanelBody() {
+  const body = document.getElementById('look-body');
+  if (!body) return;
+  const theme = readSavedTheme();
+  const cardLabel = Object.fromEntries(CARDS.map((c) => [c.id, c.label]));
+  const core = new Set(['routine', 'todo']);
+  body.innerHTML = `
+    <section class="look-sec">
+      <h3>바탕 테마</h3>
+      <div class="look-themes">${THEMES.map((t) => `
+        <button type="button" class="look-theme${t.id === theme ? ' is-on' : ''}" data-theme-pick="${t.id}" aria-pressed="${t.id === theme}">
+          <span class="look-swatch ${t.swatch ? '' : 'is-auto'}" style="${t.swatch ? `background:${t.swatch};--ink:${t.ink}` : ''}" aria-hidden="true"></span>
+          <span><b>${t.label}</b><small>${t.hint}</small></span>
+        </button>`).join('')}</div>
+    </section>
+    <section class="look-sec">
+      <h3>포인트 색</h3>
+      <div class="look-row">
+        ${chip('accent', 'null', '테마 기본', look.accent === null)}
+        ${ACCENTS.map((a) => `<button type="button" class="look-dot${look.accent === a.id ? ' is-on' : ''}" data-look-set="accent" data-value="${a.id}" aria-pressed="${look.accent === a.id}" aria-label="${a.label}" title="${a.label}" style="--dot:${a.light}"></button>`).join('')}
+      </div>
+    </section>
+    <section class="look-sec">
+      <h3>체크 모양</h3>
+      <div class="look-row">${CHECKS.map((c) => chip('check', c.id, `<span aria-hidden="true">${c.sample}</span> ${c.label}`, look.check === c.id)).join('')}</div>
+    </section>
+    <section class="look-sec">
+      <h3>날짜</h3>
+      <div class="look-row">${chip('bigDate', 'false', '보통', !look.bigDate)}${chip('bigDate', 'true', '크게', look.bigDate)}</div>
+    </section>
+    <section class="look-sec">
+      <h3>메뉴 위치</h3>
+      <div class="look-sub">컴퓨터</div>
+      <div class="look-row">${chip('menu', 'side', '왼쪽', look.menu === 'side')}${chip('menu', 'top', '위', look.menu === 'top')}</div>
+      <div class="look-sub">스마트폰</div>
+      <div class="look-row">${chip('mmenu', 'bottom', '아래', look.mmenu === 'bottom')}${chip('mmenu', 'top', '위', look.mmenu === 'top')}</div>
+    </section>
+    <section class="look-sec">
+      <h3>오늘 화면 카드</h3>
+      <div class="look-sub">컴퓨터에서 칸 수 (스마트폰은 늘 한 줄)</div>
+      <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
+      <ul class="look-cards">${look.cards.map((c) => `
+        <li class="${c.show ? '' : 'is-off'}">
+          <span class="look-card-name">${cardLabel[c.id]}</span>
+          <span class="look-card-acts">
+            <button type="button" data-card-act="up" data-card="${c.id}" aria-label="${cardLabel[c.id]} 위로">↑</button>
+            <button type="button" data-card-act="down" data-card="${c.id}" aria-label="${cardLabel[c.id]} 아래로">↓</button>
+            ${look.cols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 왼쪽·오른쪽 바꾸기">${c.col === 'L' ? '왼쪽' : '오른쪽'}</button>` : ''}
+            <button type="button" data-card-act="fold" data-card="${c.id}" aria-pressed="${c.folded}">${c.folded ? '접어서 시작' : '펼쳐서 시작'}</button>
+            ${core.has(c.id) ? '' : `<button type="button" data-card-act="show" data-card="${c.id}" aria-pressed="${c.show}">${c.show ? '보이기' : '숨김'}</button>`}
+          </span>
+        </li>`).join('')}</ul>
+    </section>`;
+}

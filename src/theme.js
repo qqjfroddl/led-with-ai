@@ -4,13 +4,15 @@
 // 저장: localStorage 'led-theme' (기기별). 서버에 두지 않는다 — 기기마다 밝기가 다른 게 자연스럽다.
 
 export const STORAGE_KEY = 'led-theme';
-export const DEFAULT_THEME = 'paper';
+export const DEFAULT_THEME = 'koikos'; // 인생관리 2.0 기본(2026-11-29). 예전 테마를 고른 기기는 그 선택이 그대로 남는다
 
 export const THEMES = [
-  { id: 'paper', label: '종이저널', hint: '기본', swatch: '#F8F4EC', ink: '#23506B', themeColor: '#F8F4EC' },
+  { id: 'koikos', label: '코이코스', hint: '기본 · 회백 바탕 청록', swatch: '#F2F1EF', ink: '#3C6D71', themeColor: '#F2F1EF' },
+  { id: 'paper', label: '종이저널', hint: '미색 종이 남색 잉크', swatch: '#F8F4EC', ink: '#23506B', themeColor: '#F8F4EC' },
   { id: 'warm', label: '따뜻한 종이', hint: '테라코타 포인트', swatch: '#FBF8F3', ink: '#BE6236', themeColor: '#FBF8F3' },
   { id: 'white', label: '흰 종이', hint: '담백한 흰 바탕', swatch: '#FFFFFF', ink: '#2F5BEA', themeColor: '#FFFFFF' },
-  { id: 'night', label: '밤의 종이', hint: '어두운 바탕', swatch: '#1B1815', ink: '#8FB5DB', themeColor: '#1B1815' },
+  { id: 'koikos-night', label: '밤 (남색)', hint: '어두운 남색 바탕', swatch: '#16182A', ink: '#7FB3B8', themeColor: '#16182A' },
+  { id: 'night', label: '밤의 종이', hint: '어두운 갈색 바탕', swatch: '#1B1815', ink: '#8FB5DB', themeColor: '#1B1815' },
   { id: 'auto', label: '기기 설정 따르기', hint: '밤 모드면 밤의 종이', swatch: null, ink: null, themeColor: null },
 ];
 
@@ -28,7 +30,7 @@ export function readSavedTheme() {
 
 /** 실제로 어두운 판이 켜져 있는가 (night, 또는 auto + 기기 밤 모드) */
 export function isDarkActive(id = readSavedTheme()) {
-  if (id === 'night') return true;
+  if (id === 'night' || id === 'koikos-night') return true;
   if (id === 'auto') return !!darkQuery()?.matches;
   return false;
 }

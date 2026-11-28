@@ -6,6 +6,7 @@ import { renderMonthly } from './pages/monthly.js';
 import { renderYearly } from './pages/yearly.js';
 import { renderGoals } from './pages/goals.js';
 import { renderPlan } from './pages/plan.js';
+import { renderHelp } from './pages/help.js';
 import { renderProjects } from './pages/projects.js';
 import { renderRecurring } from './pages/recurring.js';
 import { renderPending } from './pages/pending.js';
@@ -24,6 +25,7 @@ class Router {
       '/monthly': renderMonthly, // 월간 리포트
       '/yearly': renderYearly, // 연간 리포트
       '/plan': renderPlan,
+      '/help': renderHelp,
       '/goals': renderGoals,
       '/projects': renderProjects,
       '/recurring': renderRecurring
@@ -472,7 +474,7 @@ class Router {
         const content = typeof result === 'string' ? result : result?.html || '';
         console.log('Router: Content rendered, updating DOM');
         const navigation = await renderNavigation(hash, profile);
-        app.innerHTML = navigation + content;
+        app.innerHTML = navigation + `<main class="app-main" id="app-main">${content}</main>`;
         
         // date-bar가 필요한 라우트에만 바인딩 (오늘 탭일 때만)
         if (hash === '/today') {

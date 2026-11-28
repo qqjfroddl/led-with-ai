@@ -87,6 +87,45 @@ html[data-theme="auto"].is-dark {
   --t-cat-personal: #D992A6; --t-cat-personal-soft: #3B2A31; --t-cat-personal-line: #5C3F4A;
 }
 
+/* 코이코스 (인생관리 2.0 기본, 2026-11-28 시안 v11 소장님 확인): 회백 바탕 · 남색 글자 · 청록 포인트.
+   브랜드 색 최종 확정은 새 로고와 함께(소장님 결정 대기) — 값만 바꾸면 된다 */
+html[data-theme="koikos"] {
+  --t-bg: #F2F1EF; --t-bg2: #E9E7E2; --t-surface: #FBFAF8;
+  --t-text: #2E3142; --t-text2: #555867; --t-muted: #6B6E80; --t-muted2: #8A8C99;
+  --t-line: #DEDCD6; --t-line2: #CFCDC6;
+  --t-accent: #3C6D71; --t-accent-soft: #E3ECEC; --t-accent-line: #C3D6D7; /* 흰 글자 5.6:1 */
+  --t-shadow: 0 1px 2px rgba(46,49,66,.05), 0 2px 8px rgba(46,49,66,.04);
+  --t-shadow-sm: 0 1px 2px rgba(46,49,66,.05);
+  --t-radius-lg: 12px; --t-radius-nav: 10px; --t-radius-btn: 10px; --t-radius-input: 10px; --t-radius-check: 6px;
+  --t-accent2: #5E5A8F; --t-accent2-soft: #E8E7F1; --t-accent2-line: #CFCDE2;
+  --t-success: #2F6B4F; --t-success-soft: #E2EEE7; --t-success-line: #BFD8C9;
+  --t-warn: #8A6A1F; --t-warn-soft: #F3ECDC; --t-warn-line: #E2D3AA;
+  --t-cat-work: #9A5A0A; --t-cat-work-soft: #F3E8DA; --t-cat-work-line: #E2C9A6;
+  --t-cat-job: #3D5F86; --t-cat-job-soft: #E2E9F1; --t-cat-job-line: #BFCDDE;
+  --t-cat-personal: #9A4B62; --t-cat-personal-soft: #F2E3E8; --t-cat-personal-line: #DFBFC9;
+}
+
+/* 밤 (남색): 코이코스의 어두운 판 */
+html[data-theme="koikos-night"] {
+  color-scheme: dark;
+  --t-bg: #16182A; --t-bg2: #2A2D40; --t-surface: #202336;
+  --t-text: #E6E8F0; --t-text2: #C3C7D6; --t-muted: #9A9DAB; --t-muted2: #767A8C;
+  --t-line: #30344A; --t-line2: #41455C;
+  --t-accent: #7FB3B8; --t-accent-soft: #213A40; --t-accent-line: #355A60;
+  --t-on-accent: #16182A; --t-on-ink: #16182A;
+  --t-shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.35);
+  --t-shadow-sm: 0 1px 2px rgba(0,0,0,.4);
+  --t-radius-lg: 12px; --t-radius-nav: 10px; --t-radius-btn: 10px; --t-radius-input: 10px; --t-radius-check: 6px;
+  --t-accent2: #B4B0DE; --t-accent2-soft: #2E2C47; --t-accent2-line: #47446A;
+  --t-success: #7FBF9A; --t-success-soft: #22352B; --t-success-line: #385343;
+  --t-danger: #E4908A; --t-danger-soft: #3F2926; --t-danger-line: #5E3B37;
+  --t-insight: #D6A07E; --t-insight-soft: #3B2E27; --t-insight-line: #58453B;
+  --t-warn: #D8B564; --t-warn-soft: #39331F; --t-warn-line: #57492A;
+  --t-cat-work: #F0C27A; --t-cat-work-soft: #3A3122; --t-cat-work-line: #5A4A2D;
+  --t-cat-job: #9DB8DA; --t-cat-job-soft: #243146; --t-cat-job-line: #364A66;
+  --t-cat-personal: #DFA0B2; --t-cat-personal-soft: #3B2A33; --t-cat-personal-line: #5C3F4C;
+}
+
 /* ─────────────────────────── 공통 ─────────────────────────── */
 :root body {
   background: var(--t-bg);
