@@ -139,6 +139,7 @@ npm run build
 - 원칙: 지도 칸에는 키워드·의미 한 줄·올해 목표만(숫자·달성률·꼬리표 없음). 블록은 지우지 않고 「내려놓기」, 목표는 이룸·바꿈으로 닫아 이력을 남긴다
 - 검증: SQL 제약·RLS는 `~/runtime/_led-harness/pgtest/test-life-blocks.mjs`(PGlite), 화면은 `~/runtime/_led-harness/plan_e2e.py`(가짜 DB)
 - 계획서: `AI-Team/projects/인생관리AI앱/9블록-마이그레이션-계획서_2026-11-28.md`
+- 운영 DB 열기·미리보기 로그인 설정(소장님 작업): `docs/인생관리2.0_DB열기_소장님작업.md`
 
 ## 외부 API와 MCP (2026-09-23)
 
