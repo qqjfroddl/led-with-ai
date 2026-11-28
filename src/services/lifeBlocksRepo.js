@@ -1,0 +1,131 @@
+// 9블록 DB 입출력 — 화면은 이 모듈만 거쳐 Supabase에 닿는다.
+// 테이블: life_blocks · block_goals · block_monthly_plans (+ projects.block_id · recurring_tasks.block_id)
+// 권한은 RLS가 지킨다(본인 + 승인·만료 전). 여기서는 user_id를 늘 함께 넣어 복합 FK를 만족시킨다.
+import { supabase } from '../config/supabase.js';
+
+/** 마이그레이션 전(테이블·칸 없음)인지 — 이 경우 화면은 「준비 중」을 보여 준다 */
+export function isNotMigrated(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return code === '42P01' || code === '42703' || code === 'PGRST205' || code === 'PGRST204'
+    || /does not exist|could not find the .* (table|column)/i.test(msg);
+}
+
+class RepoError extends Error {
+  constructor(error, action) {
+    super(`${action}: ${error?.message || error}`);
+    this.cause = error;
+    this.notMigrated = isNotMigrated(error);
+  }
+}
+const must = (action) => ({ data, error }) => {
+  if (error) throw new RepoError(error, action);
+  return data;
+};
+
+/** 계획 화면에 필요한 것을 한 번에 */
+export async function loadPlanData(userId, { year, monthStart }) {
+  const [blocks, goals, plans, projects, recurring] = await Promise.all([
+    supabase.from('life_blocks').select('*').eq('user_id', userId).eq('status', 'active')
+      .then(must('9블록 불러오기')),
+    supabase.from('block_goals').select('*').eq('user_id', userId).eq('year', year)
+      .then(must('올해 목표 불러오기')),
+    supabase.from('block_monthly_plans').select('*').eq('user_id', userId).eq('month_start', monthStart)
+      .then(must('월 실천계획 불러오기')),
+    supabase.from('projects').select('id, name, category, block_id, created_at').eq('user_id', userId).is('deleted_at', null)
+      .then(must('프로젝트 불러오기')),
+    supabase.from('recurring_tasks').select('id, title, category, repeat_type, repeat_config, end_date, block_id, deleted_at').eq('user_id', userId).is('deleted_at', null)
+      .then(must('반복업무 불러오기')),
+  ]);
+  return { blocks: blocks || [], goals: goals || [], plans: plans || [], projects: projects || [], recurring: recurring || [] };
+}
+
+/** 프로젝트별 남은 할일 수(상세 패널 보조 정보) */
+export async function loadOpenTaskCounts(userId, projectIds) {
+  if (!projectIds.length) return new Map();
+  const rows = await supabase.from('project_tasks').select('project_id, is_done, deleted_at')
+    .eq('user_id', userId).in('project_id', projectIds)
+    .then(must('프로젝트 할일 불러오기'));
+  const counts = new Map();
+  for (const r of rows || []) {
+    if (r.deleted_at || r.is_done) continue;
+    counts.set(r.project_id, (counts.get(r.project_id) || 0) + 1);
+  }
+  return counts;
+}
+
+/** 블록 새로 만들기 */
+export async function createBlock(userId, { domain, position, keyword, meaning }) {
+  return supabase.from('life_blocks')
+    .insert({ user_id: userId, domain, position, keyword, meaning })
+    .select().single()
+    .then(must('블록 만들기'));
+}
+
+/** 블록 키워드·의미 고치기 */
+export async function updateBlock(userId, id, { keyword, meaning }) {
+  return supabase.from('life_blocks').update({ keyword, meaning })
+    .eq('id', id).eq('user_id', userId).select().single()
+    .then(must('블록 고치기'));
+}
+
+/** 블록 내려놓기 — 지우지 않고 이력으로 남긴다. 걸려 있던 프로젝트·반복업무는 그대로 두고 지도에서만 빠진다 */
+export async function releaseBlock(userId, id) {
+  return supabase.from('life_blocks').update({ status: 'released', released_at: new Date().toISOString() })
+    .eq('id', id).eq('user_id', userId)
+    .then(must('블록 내려놓기'));
+}
+
+/** 올해 목표 처음 쓰기 */
+export async function createGoal(userId, { blockId, year, goal }) {
+  return supabase.from('block_goals').insert({ user_id: userId, block_id: blockId, year, goal })
+    .select().single()
+    .then(must('올해 목표 저장'));
+}
+
+/** 진행 중 목표 문장만 다듬기(이력 남기지 않음 — 오타·표현 수정용) */
+export async function editGoal(userId, id, goal) {
+  return supabase.from('block_goals').update({ goal })
+    .eq('id', id).eq('user_id', userId).select().single()
+    .then(must('올해 목표 고치기'));
+}
+
+/**
+ * 진행 중 목표를 닫는다(done = 이룸, dropped = 바꿈). nextGoal이 있으면 이어서 새 목표를 연다.
+ * DB가 「진행 중 1개」를 지키므로 닫기 → 열기 순서. 새 목표 저장이 실패하면 닫은 목표를 되살린다.
+ */
+export async function closeGoal(userId, current, status, nextGoal) {
+  await supabase.from('block_goals').update({ status, finished_at: new Date().toISOString() })
+    .eq('id', current.id).eq('user_id', userId)
+    .then(must(status === 'done' ? '목표 이룸 처리' : '목표 바꿈 처리'));
+  if (!nextGoal) return null;
+  try {
+    return await createGoal(userId, { blockId: current.block_id, year: current.year, goal: nextGoal });
+  } catch (e) {
+    await supabase.from('block_goals').update({ status: 'in_progress', finished_at: null })
+      .eq('id', current.id).eq('user_id', userId);
+    throw e;
+  }
+}
+
+/** 블록의 그달 계획 저장(빈 값이면 행을 지워 「쉬어 가는 블록」으로) */
+export async function savePlan(userId, { blockId, monthStart, planText }) {
+  if (planText == null) {
+    return supabase.from('block_monthly_plans').delete()
+      .eq('user_id', userId).eq('block_id', blockId).eq('month_start', monthStart)
+      .then(must('월 실천계획 비우기'));
+  }
+  return supabase.from('block_monthly_plans')
+    .upsert({ user_id: userId, block_id: blockId, month_start: monthStart, plan_text: planText }, { onConflict: 'block_id,month_start' })
+    .select().single()
+    .then(must('월 실천계획 저장'));
+}
+
+/** 프로젝트·반복업무를 블록에 걸기/떼기(blockId = null이면 떼기) */
+export async function linkItem(userId, kind, itemId, blockId) {
+  const table = kind === 'project' ? 'projects' : 'recurring_tasks';
+  return supabase.from(table).update({ block_id: blockId })
+    .eq('id', itemId).eq('user_id', userId)
+    .then(must(kind === 'project' ? '프로젝트 걸기' : '반복업무 걸기'));
+}

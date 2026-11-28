@@ -34,6 +34,7 @@ import {
   Copy,
   Folder,
   FolderKanban,
+  Map as MapIcon, // 내장 Map과 이름이 겹쳐 별칭으로 가져온다
   FolderX,
   GripVertical,
   Heart,
@@ -98,6 +99,7 @@ const icons = {
   Copy,
   Folder,
   FolderKanban,
+  Map: MapIcon,
   FolderX,
   GripVertical,
   Heart,

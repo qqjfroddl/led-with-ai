@@ -16,6 +16,7 @@ export async function renderNavigation(currentRoute, profile) {
       id: 'plan',
       label: '계획',
       routes: [
+        { path: '/plan', label: '한눈에 보기', icon: 'map' },
         { path: '/goals', label: '목표관리', icon: 'target' },
         { path: '/projects', label: '프로젝트', icon: 'folder-kanban' },
         { path: '/recurring', label: '반복업무', icon: 'repeat' }

@@ -1,0 +1,573 @@
+// 계획 › 한눈에 보기 — 내 관심 지도(9블록) · 올해 목표 · 이번 달 실천계획 · 프로젝트 · 반복업무 (인생관리 2.0)
+// 시안: AI-Team/_preview/인생관리_계획화면_9블록_시안_v0.2_20261128_준식.html
+// 원칙(세중·도영·소장님 2026-11-28):
+//  - 지도 칸에는 키워드·의미 한 줄·올해 목표만. 숫자·달성률·걸린 일 꼬리표 없음(지도는 나침반, 현황판 아님)
+//  - 블록은 지우지 않고 「내려놓기」, 목표는 이룸·바꿈으로 닫아 이력을 남긴다
+//  - 모든 일이 블록에 속할 필요는 없다 — 프로젝트·반복업무는 걸고 싶을 때만
+import '../styles/plan.css';
+import { toast } from '../utils/toast.js';
+import { confirmDialog } from '../utils/confirm.js';
+import { getCurrentProfile } from '../utils/auth.js';
+import { getToday } from '../utils/date.js';
+import { supabase } from '../config/supabase.js';
+import {
+  DOMAINS, PROMPTS, LIMITS, buildGrid, orderedBlocks, hasAnyBlock, currentGoal, goalHistory, planFor,
+  monthStartOf, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan, splitByBlock,
+  isRecurringActive, describeRepeat, formatMonthDay,
+} from '../utils/lifeBlocks.js';
+import * as repo from '../services/lifeBlocksRepo.js';
+
+const INTRO_KEY = 'led-v2-intro-seen';
+const DOMAIN_LABEL = Object.fromEntries(DOMAINS.map((d) => [d.key, d.label]));
+const CATEGORY_LABEL = { work: 'Work', job: 'Job', self_dev: 'Growth', personal: 'Personal' };
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const monthLabel = (ms) => `${Number(ms.slice(0, 4))}년 ${Number(ms.slice(5, 7))}월`;
+
+// 화면 상태 — 한 페이지 한 벌. 렌더 함수들은 이것만 읽는다
+let S = null;
+let keyBound = false; // Esc 처리는 문서에 한 번만 건다(페이지를 다시 그려도 중복 등록 안 함)
+
+export async function renderPlan() {
+  const profile = await getCurrentProfile();
+  if (!profile) return '<div class="error">로그인이 필요합니다.</div>';
+  const today = getToday();
+  S = {
+    profile, today,
+    year: Number(today.slice(0, 4)),
+    month: monthStartOf(today),
+    data: null, taskCounts: new Map(), legacyGoals: null,
+    selected: null,          // 선택한 블록 id 또는 빈 칸 {domain, position}
+    editing: null,           // 'block' | 'goal-new' | 'goal-edit' | 'goal-close:done' | 'goal-close:dropped' | 'plan'
+    busy: false, notMigrated: false, loadError: null,
+  };
+
+  const html = `
+    <div class="plan-page" id="plan-root">
+      <header class="plan-head">
+        <div>
+          <h1 class="plan-title">내 관심 지도 <span class="plan-title-sub">9블록</span></h1>
+          <p class="plan-lead">내 에너지가 갈 아홉 곳과, 거기서 나온 올해 목표·이번 달 계획·프로젝트·반복업무를 한 화면에.</p>
+        </div>
+        <div class="plan-year" role="group" aria-label="연도 선택">
+          <button type="button" class="plan-icon-btn" data-act="year" data-delta="-1" aria-label="이전 해">‹</button>
+          <b id="plan-year-label">${S.year}년</b>
+          <button type="button" class="plan-icon-btn" data-act="year" data-delta="1" aria-label="다음 해">›</button>
+        </div>
+      </header>
+      <div id="plan-intro"></div>
+      <div id="plan-body"><div class="plan-loading" role="status">불러오는 중…</div></div>
+    </div>`;
+
+  return {
+    html,
+    onMount: async () => {
+      const root = document.getElementById('plan-root');
+      root.addEventListener('click', onClick);
+      root.addEventListener('change', onChange);
+      root.addEventListener('submit', onSubmit);
+      if (!keyBound) { document.addEventListener('keydown', onKey); keyBound = true; }
+      renderIntro();
+      await reload();
+    },
+  };
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 데이터
+async function reload({ keepSelection = true } = {}) {
+  const prevSel = S.selected;
+  try {
+    S.data = await repo.loadPlanData(S.profile.id, { year: S.year, monthStart: S.month });
+    S.notMigrated = false;
+    S.loadError = null;
+    const projectIds = S.data.projects.map((p) => p.id);
+    S.taskCounts = await repo.loadOpenTaskCounts(S.profile.id, projectIds).catch(() => new Map());
+    if (!hasAnyBlock(S.data.blocks)) S.legacyGoals = await loadLegacyGoals();
+  } catch (e) {
+    console.error('[plan] load', e);
+    S.notMigrated = !!e.notMigrated;
+    S.loadError = e;
+    S.data = null;
+  }
+  if (!keepSelection) S.selected = null;
+  else if (prevSel && typeof prevSel === 'string' && !S.data?.blocks.some((b) => b.id === prevSel)) S.selected = null;
+  renderBody();
+}
+
+async function loadLegacyGoals() {
+  const { data } = await supabase.from('yearly_goals').select('self_dev, relationship, work_finance')
+    .eq('user_id', S.profile.id).eq('year', S.year).maybeSingle();
+  return data && (data.self_dev || data.relationship || data.work_finance) ? data : null;
+}
+
+/** 저장 작업 공통 — 중복 클릭 막기, 실패 안내, 성공 후 다시 불러오기 */
+async function run(action, okMsg) {
+  if (S.busy) return;
+  S.busy = true;
+  document.getElementById('plan-root')?.classList.add('is-busy');
+  try {
+    await action();
+    S.editing = null;
+    if (okMsg) toast(okMsg, 'success');
+    await reload();
+  } catch (e) {
+    console.error('[plan] save', e);
+    toast(saveErrorMessage(e), 'error');
+  } finally {
+    S.busy = false;
+    document.getElementById('plan-root')?.classList.remove('is-busy');
+  }
+}
+
+function saveErrorMessage(e) {
+  const msg = String(e?.cause?.message || e?.message || '');
+  if (/duplicate|unique/i.test(msg)) return '이미 그 자리에 블록이 있거나, 진행 중인 목표가 있습니다. 화면을 새로 불러왔어요.';
+  if (/row-level security|permission/i.test(msg)) return '저장 권한이 없습니다. 승인 기간을 확인해 주세요.';
+  return '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 그리기
+function renderIntro() {
+  const host = document.getElementById('plan-intro');
+  if (!host) return;
+  let seen = false;
+  try { seen = localStorage.getItem(INTRO_KEY) === '1'; } catch { /* 저장소 막힘 — 그냥 보여 준다 */ }
+  host.innerHTML = seen ? '' : `
+    <section class="plan-intro" aria-label="인생관리 2.0 소개">
+      <div>
+        <div class="plan-intro-kicker">인생관리 2.0</div>
+        <p class="plan-intro-text"><b>내 관심 지도</b>가 생겼습니다. 오래 붙들고 갈 관심 아홉 개를 적고, 거기서 올해 목표와 이번 달 계획을 이어 갑니다. 지금까지 쓴 연간 목표·월간 계획은 목표관리에 그대로 있습니다.</p>
+      </div>
+      <button type="button" class="plan-btn plan-btn-ghost" data-act="intro-close">알겠어요</button>
+    </section>`;
+}
+
+function renderBody() {
+  const body = document.getElementById('plan-body');
+  if (!body) return;
+  document.getElementById('plan-year-label').textContent = `${S.year}년`;
+
+  if (S.notMigrated) {
+    body.innerHTML = `<section class="plan-card plan-empty-state">
+      <h2>내 관심 지도를 준비하고 있습니다</h2>
+      <p>인생관리 2.0 공개와 함께 열립니다. 지금까지 쓴 목표와 계획은 <a href="#/goals">목표관리</a>에서 그대로 보실 수 있어요.</p>
+    </section>`;
+    return;
+  }
+  if (S.loadError || !S.data) {
+    body.innerHTML = `<section class="plan-card plan-empty-state">
+      <h2>불러오지 못했습니다</h2>
+      <p>인터넷 연결을 확인하고 다시 시도해 주세요.</p>
+      <button type="button" class="plan-btn" data-act="retry">다시 불러오기</button>
+    </section>`;
+    return;
+  }
+  body.innerHTML = hasAnyBlock(S.data.blocks) ? filledHtml() : firstUseHtml();
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+}
+
+function chainHtml() {
+  return `<div class="plan-chain" aria-label="흐름">
+    <span><b>9블록</b> 나침반 키워드</span><i aria-hidden="true">→</i>
+    <span><b>올해 목표</b> 블록당 하나</span><i aria-hidden="true">→</i>
+    <span><b>이번 달 실천계획</b></span><i aria-hidden="true">→</i>
+    <span><b>오늘 할일</b></span>
+  </div>`;
+}
+
+function firstUseHtml() {
+  const legacy = S.legacyGoals;
+  const legacyHtml = legacy ? `
+    <div class="plan-oldmemo">
+      <b>예전에 쓴 ${S.year} 연간 목표 (목표관리에 그대로 있습니다)</b>
+      ${[['self_dev', '자기계발'], ['relationship', '가족/관계'], ['work_finance', '업무/재정']]
+        .filter(([k]) => legacy[k]).map(([k, l]) => `<div class="plan-oldmemo-row"><span>${l}</span><p>${esc(legacy[k])}</p></div>`).join('')}
+      <small>블록을 만든 뒤, 칸을 눌러 여기서 골라 올해 목표로 적을 수 있습니다.</small>
+    </div>` : '';
+
+  const rows = DOMAINS.map((d) => `
+    <div class="plan-rowh" data-domain="${d.key}"><span>${d.label}</span><small>${d.sub}</small></div>
+    ${[1, 2, 3].map((p) => `
+      <div class="plan-cell plan-cell-input" data-domain="${d.key}">
+        <input name="kw-${d.key}-${p}" maxlength="${LIMITS.keyword}" placeholder="${esc(firstPlaceholder(d.key, p))}" aria-label="${d.label} ${p}번째 키워드" autocomplete="off">
+        <input name="mn-${d.key}-${p}" class="plan-cell-mn-input" maxlength="${LIMITS.meaning}" placeholder="${PROMPTS.meaning} (선택)" aria-label="${d.label} ${p}번째 의미 한 줄" autocomplete="off">
+      </div>`).join('')}`).join('');
+
+  return `
+    <section class="plan-card plan-welcome">
+      <h2>내 관심 지도를 그려 볼까요</h2>
+      <p>오래 붙들고 갈 관심을 영역마다 세 개까지 적습니다. 한 단어여도 괜찮고, 다 못 채워도 괜찮습니다.</p>
+      <ol>
+        <li>키워드부터 적습니다. 예: 건강, 독서, 아이와의 대화</li>
+        <li>저장한 뒤 칸을 누르면 「${PROMPTS.meaning}」와 「${PROMPTS.goal}」를 적을 수 있습니다</li>
+        <li>완벽하지 않아도 됩니다. 나중에 고칠 수 있습니다</li>
+      </ol>
+      ${legacyHtml}
+    </section>
+    <form class="plan-card" id="plan-first-form" data-form="first">
+      <h2 class="plan-card-title">내 관심 지도</h2>
+      <div class="plan-map">${rows}</div>
+      <div class="plan-actions"><button type="submit" class="plan-btn">지도 저장</button></div>
+    </form>`;
+}
+
+function firstPlaceholder(domain, p) {
+  const ex = { self_dev: ['예: 건강', '예: 독서', '예: 글쓰기'], relationship: ['예: 가족', '예: 아이', '예: 친구'], work_finance: ['예: 지금 하는 일', '예: 배우고 싶은 일', '예: 돈 관리'] };
+  return ex[domain][p - 1];
+}
+
+function filledHtml() {
+  const { blocks, goals } = S.data;
+  const grid = buildGrid(blocks);
+  const rows = DOMAINS.map((d) => `
+    <div class="plan-rowh" data-domain="${d.key}"><span>${d.label}</span><small>${d.sub}</small></div>
+    ${grid[d.key].map((b, i) => (b ? blockCellHtml(b, currentGoal(goals, b.id, S.year)) : emptyCellHtml(d.key, i + 1))).join('')}`).join('');
+
+  return `
+    ${chainHtml()}
+    <div class="plan-grid2 ${S.selected ? 'has-detail' : ''}">
+      <section class="plan-card">
+        <h2 class="plan-card-title">내 관심 지도</h2>
+        <p class="plan-card-sub">블록은 해가 바뀌어도 그대로 갑니다. 목표만 해마다 새로 씁니다. 칸을 누르면 자세히 봅니다.</p>
+        <div class="plan-map" role="list">${rows}</div>
+      </section>
+      <aside class="plan-card plan-detail ${S.selected ? 'is-open' : ''}" id="plan-detail" aria-live="polite"${selectedDomainAttr()}>${detailHtml()}</aside>
+    </div>
+    <div class="plan-lower">
+      ${monthHtml()}
+      ${unlinkedHtml()}
+    </div>
+    <section class="plan-card plan-routine-note">
+      <h2 class="plan-card-title">월간 데일리 루틴</h2>
+      <p class="plan-card-sub">루틴은 블록과 따로 둡니다. <a href="#/goals">목표관리</a>에서 지금처럼 쓰시면 됩니다.</p>
+    </section>`;
+}
+
+function selectedDomainAttr() {
+  if (!S.selected) return '';
+  const domain = typeof S.selected === 'object' ? S.selected.domain : S.data.blocks.find((b) => b.id === S.selected)?.domain;
+  return domain ? ` data-domain="${domain}"` : '';
+}
+
+function blockCellHtml(b, goal) {
+  const sel = S.selected === b.id ? ' is-sel' : '';
+  return `<button type="button" role="listitem" class="plan-cell${sel}" data-domain="${b.domain}" data-act="select" data-id="${b.id}">
+    <span class="plan-cell-kw">${esc(b.keyword)}</span>
+    ${b.meaning ? `<span class="plan-cell-mn">${esc(b.meaning)}</span>` : ''}
+    ${goal ? `<span class="plan-cell-goal"><em>올해</em> ${esc(goal.goal)}</span>` : `<span class="plan-cell-goal is-none">올해 목표 아직</span>`}
+  </button>`;
+}
+
+function emptyCellHtml(domain, position) {
+  const sel = S.selected && typeof S.selected === 'object' && S.selected.domain === domain && S.selected.position === position ? ' is-sel' : '';
+  return `<button type="button" role="listitem" class="plan-cell plan-cell-empty${sel}" data-domain="${domain}" data-act="select-empty" data-pos="${position}" aria-label="${DOMAIN_LABEL[domain]} 빈 칸 채우기">
+    <span>+ 칸 채우기</span>
+  </button>`;
+}
+
+function detailHtml() {
+  if (!S.selected) return `<p class="plan-detail-hint">칸을 누르면 그 블록의 올해 목표, 이번 달 계획, 걸린 프로젝트·반복업무가 여기에 나옵니다.</p>`;
+  if (typeof S.selected === 'object') return newBlockFormHtml(S.selected);
+
+  const b = S.data.blocks.find((x) => x.id === S.selected);
+  if (!b) return '';
+  const goal = currentGoal(S.data.goals, b.id, S.year);
+  const history = goalHistory(S.data.goals, b.id, S.year);
+  const plan = planFor(S.data.plans, b.id, S.month);
+  const { byBlock: projByBlock, unlinked: projFree } = splitByBlock(S.data.projects, S.data.blocks);
+  const recActive = S.data.recurring.filter((t) => isRecurringActive(t, S.today));
+  const { byBlock: recByBlock, unlinked: recFree } = splitByBlock(recActive, S.data.blocks);
+  const projs = projByBlock.get(b.id) || [];
+  const recs = recByBlock.get(b.id) || [];
+
+  const head = S.editing === 'block' ? blockEditFormHtml(b) : `
+    <div class="plan-dhead" data-domain="${b.domain}">
+      <div class="plan-dhead-dom">${DOMAIN_LABEL[b.domain]}</div>
+      <div class="plan-dhead-kw">${esc(b.keyword)}</div>
+      <div class="plan-dhead-mn ${b.meaning ? '' : 'is-none'}">${b.meaning ? esc(b.meaning) : PROMPTS.meaning}</div>
+    </div>`;
+
+  return `
+    <div class="plan-dtop">${head}<button type="button" class="plan-close" data-act="close" aria-label="닫기">닫기</button></div>
+    <section class="plan-sec">
+      <h3>${S.year} 올해 목표 ${goal && !S.editing?.startsWith?.('goal') ? `<span class="plan-sec-acts">
+        <button type="button" class="plan-link" data-act="goal-edit">다듬기</button>
+        <button type="button" class="plan-link" data-act="goal-close" data-status="done">이뤘어요</button>
+        <button type="button" class="plan-link" data-act="goal-close" data-status="dropped">바꾸기</button></span>` : ''}</h3>
+      ${goalSectionHtml(b, goal)}
+      ${history.length ? `<ul class="plan-hist">${history.map((h) => `<li><span class="plan-hist-st is-${h.status}">${h.status === 'done' ? '이룸' : '바꿈'}</span><s>${esc(h.goal)}</s><span>${formatMonthDay(h.finished_at, S.profile.timezone || 'Asia/Seoul')}</span></li>`).join('')}</ul>` : ''}
+    </section>
+    <section class="plan-sec">
+      <h3>${monthLabel(S.month)} 실천계획 ${S.editing !== 'plan' ? '<button type="button" class="plan-link" data-act="plan-edit">고치기</button>' : ''}</h3>
+      ${S.editing === 'plan' ? `
+        <form data-form="plan" class="plan-form">
+          <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="실천계획">${esc(plan?.plan_text || '')}</textarea>
+          <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
+        </form>` : (plan?.plan_text ? `<div class="plan-plan">${esc(plan.plan_text)}</div>` : '<p class="plan-none">이번 달은 비워 두었습니다</p>')}
+    </section>
+    <section class="plan-sec">
+      <h3>걸린 프로젝트</h3>
+      ${projs.map((p) => linkedRowHtml('project', p, 'folder-kanban', p.name, openTasksLabel(p.id))).join('') || '<p class="plan-none">없음</p>'}
+      ${pickerHtml('project', b.id, projFree.map((p) => [p.id, p.name]))}
+    </section>
+    <section class="plan-sec">
+      <h3>걸린 반복업무</h3>
+      ${recs.map((t) => linkedRowHtml('recurring', t, 'repeat', t.title, `${describeRepeat(t)} · ${CATEGORY_LABEL[t.category] || ''}`)).join('') || '<p class="plan-none">없음</p>'}
+      ${pickerHtml('recurring', b.id, recFree.map((t) => [t.id, t.title]))}
+    </section>
+    <div class="plan-dfoot">
+      <button type="button" class="plan-link" data-act="block-edit">블록 고치기</button>
+      <button type="button" class="plan-link is-danger" data-act="block-release">내려놓기</button>
+    </div>`;
+}
+
+function goalSectionHtml(b, goal) {
+  if (!goal || S.editing === 'goal-new') {
+    if (!goal && S.editing !== 'goal-new') {
+      return `<button type="button" class="plan-goal-empty" data-act="goal-new">${PROMPTS.goal}</button>`;
+    }
+    return goalFormHtml('goal-new', '', '저장');
+  }
+  if (S.editing === 'goal-edit') return goalFormHtml('goal-edit', goal.goal, '고치기', '표현만 다듬습니다. 이력에는 남지 않습니다.');
+  if (S.editing?.startsWith?.('goal-close:')) {
+    const status = S.editing.split(':')[1];
+    return `<div class="plan-goal">${esc(goal.goal)}</div>
+      ${goalFormHtml(S.editing, '', status === 'done' ? '이룸으로 남기기' : '바꾸기',
+        status === 'done' ? '이 목표를 「이룸」으로 남깁니다. 이어서 올해 집중할 다음 목표가 있으면 적어 주세요(비워도 됩니다).'
+          : '지금 목표는 「바꿈」으로 남기고, 새 목표로 이어 갑니다.', status === 'done')}`;
+  }
+  return `<div class="plan-goal">${esc(goal.goal)}</div>`;
+}
+
+function goalFormHtml(mode, value, submitLabel, note = '', optional = false) {
+  return `<form data-form="goal" data-mode="${mode}" class="plan-form">
+    ${note ? `<p class="plan-form-note">${note}</p>` : ''}
+    <input name="goal" maxlength="${LIMITS.goal}" value="${esc(value)}" placeholder="${PROMPTS.goal}${optional ? ' (선택)' : ''}" aria-label="올해 목표" autocomplete="off">
+    <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">${submitLabel}</button></div>
+  </form>`;
+}
+
+function blockEditFormHtml(b) {
+  return `<form data-form="block" class="plan-form plan-dhead" data-domain="${b.domain}">
+    <div class="plan-dhead-dom">${DOMAIN_LABEL[b.domain]}</div>
+    <input name="keyword" maxlength="${LIMITS.keyword}" value="${esc(b.keyword)}" aria-label="키워드" required>
+    <input name="meaning" maxlength="${LIMITS.meaning}" value="${esc(b.meaning || '')}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄">
+    <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
+  </form>`;
+}
+
+function newBlockFormHtml({ domain, position }) {
+  return `<div class="plan-dtop"><div class="plan-dhead" data-domain="${domain}"><div class="plan-dhead-dom">${DOMAIN_LABEL[domain]} · 새 블록</div></div>
+    <button type="button" class="plan-close" data-act="close" aria-label="닫기">닫기</button></div>
+    <form data-form="new-block" data-domain="${domain}" data-pos="${position}" class="plan-form">
+      <input name="keyword" maxlength="${LIMITS.keyword}" placeholder="${esc(firstPlaceholder(domain, position))}" aria-label="키워드" required autocomplete="off">
+      <input name="meaning" maxlength="${LIMITS.meaning}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄" autocomplete="off">
+      <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="close">취소</button><button type="submit" class="plan-btn">블록 만들기</button></div>
+    </form>`;
+}
+
+function linkedRowHtml(kind, item, icon, title, sub) {
+  return `<div class="plan-item">
+    <span class="plan-item-ico"><i data-lucide="${icon}" aria-hidden="true"></i></span>
+    <div class="plan-item-text"><div class="plan-item-t">${esc(title)}</div><div class="plan-item-s">${esc(sub)}</div></div>
+    <button type="button" class="plan-link" data-act="unlink" data-kind="${kind}" data-id="${item.id}" aria-label="${esc(title)} 블록에서 떼기">떼기</button>
+  </div>`;
+}
+
+function pickerHtml(kind, blockId, options) {
+  if (!options.length) return '';
+  const label = kind === 'project' ? '프로젝트 걸기' : '반복업무 걸기';
+  return `<select class="plan-picker" data-act="link" data-kind="${kind}" data-block="${blockId}" aria-label="${label}">
+    <option value="">+ ${label}</option>
+    ${options.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}
+  </select>`;
+}
+
+function openTasksLabel(projectId) {
+  const n = S.taskCounts.get(projectId) || 0;
+  return n ? `남은 할일 ${n}개` : '남은 할일 없음';
+}
+
+function monthHtml() {
+  const blocks = orderedBlocks(S.data.blocks);
+  return `<section class="plan-card">
+    <div class="plan-card-headrow">
+      <h2 class="plan-card-title">이번 달 실천계획</h2>
+      <div class="plan-year" role="group" aria-label="달 선택">
+        <button type="button" class="plan-icon-btn" data-act="month" data-delta="-1" aria-label="이전 달">‹</button>
+        <b>${monthLabel(S.month)}</b>
+        <button type="button" class="plan-icon-btn" data-act="month" data-delta="1" aria-label="다음 달">›</button>
+      </div>
+    </div>
+    <p class="plan-card-sub">블록마다 한 칸. 빈 칸은 「이번 달은 쉬어 가는 블록」입니다.</p>
+    <div class="plan-mgrid">
+      ${blocks.map((b) => {
+        const p = planFor(S.data.plans, b.id, S.month);
+        return `<button type="button" class="plan-mcell ${p?.plan_text ? '' : 'is-blank'}" data-domain="${b.domain}" data-act="select" data-id="${b.id}" data-then="plan-edit">
+          <b>${esc(b.keyword)}</b><span>${p?.plan_text ? esc(p.plan_text) : '이번 달은 쉬어 감'}</span></button>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+function unlinkedHtml() {
+  const { unlinked: projFree } = splitByBlock(S.data.projects, S.data.blocks);
+  const recActive = S.data.recurring.filter((t) => isRecurringActive(t, S.today));
+  const { unlinked: recFree } = splitByBlock(recActive, S.data.blocks);
+  const blocks = orderedBlocks(S.data.blocks);
+  const blockSelect = (kind, id, title) => `<select class="plan-picker plan-picker-sm" data-act="link-to" data-kind="${kind}" data-id="${id}" aria-label="${esc(title)} 블록에 걸기">
+      <option value="">블록에 걸기</option>${blocks.map((b) => `<option value="${b.id}">${DOMAIN_LABEL[b.domain]} · ${esc(b.keyword)}</option>`).join('')}</select>`;
+  const rows = [
+    ...projFree.map((p) => `<li><span class="plan-item-ico"><i data-lucide="folder-kanban" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(p.name)}</div><div class="plan-item-s">프로젝트 · ${DOMAIN_LABEL[p.category] || ''}</div></div>${blockSelect('project', p.id, p.name)}</li>`),
+    ...recFree.map((t) => `<li><span class="plan-item-ico"><i data-lucide="repeat" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(t.title)}</div><div class="plan-item-s">반복업무 · ${CATEGORY_LABEL[t.category] || ''} · ${describeRepeat(t)}</div></div>${blockSelect('recurring', t.id, t.title)}</li>`),
+  ];
+  return `<section class="plan-card">
+    <h2 class="plan-card-title">블록에 안 걸린 것</h2>
+    <p class="plan-card-sub">모든 일이 블록에 속할 필요는 없습니다. 걸고 싶을 때만 거세요.</p>
+    ${rows.length ? `<ul class="plan-outl">${rows.join('')}</ul>` : '<p class="plan-none">없습니다. 프로젝트·반복업무 화면에서 새로 만들 수 있어요.</p>'}
+  </section>`;
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 이벤트
+function onClick(e) {
+  const t = e.target.closest('[data-act]');
+  if (!t || t.tagName === 'SELECT' || S.busy) return;
+  const act = t.dataset.act;
+  if (act === 'intro-close') {
+    try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* 무시 */ }
+    renderIntro();
+  } else if (act === 'retry') reload();
+  else if (act === 'year') { S.year += Number(t.dataset.delta); S.editing = null; reload(); }
+  else if (act === 'month') { S.month = shiftMonth(S.month, Number(t.dataset.delta)); S.editing = null; reload(); }
+  else if (act === 'select') {
+    S.selected = t.dataset.id;
+    S.editing = t.dataset.then || null;
+    renderBody();
+    focusDetail();
+  } else if (act === 'select-empty') {
+    S.selected = { domain: t.closest('[data-domain]').dataset.domain, position: Number(t.dataset.pos) };
+    S.editing = null;
+    renderBody();
+    focusDetail();
+  } else if (act === 'close') { S.selected = null; S.editing = null; renderBody(); }
+  else if (act === 'cancel') { S.editing = null; renderBody(); }
+  else if (['goal-new', 'goal-edit', 'plan-edit', 'block-edit'].includes(act)) {
+    S.editing = act === 'plan-edit' ? 'plan' : act === 'block-edit' ? 'block' : act;
+    renderBody();
+    focusDetail();
+  } else if (act === 'goal-close') { S.editing = `goal-close:${t.dataset.status}`; renderBody(); focusDetail(); }
+  else if (act === 'block-release') releaseSelected();
+  else if (act === 'unlink') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, null), '블록에서 뗐습니다');
+}
+
+function onChange(e) {
+  const t = e.target;
+  if (t.tagName !== 'SELECT' || !t.value || S.busy) return;
+  if (t.dataset.act === 'link') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.value, t.dataset.block), '블록에 걸었습니다');
+  if (t.dataset.act === 'link-to') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, t.value), '블록에 걸었습니다');
+}
+
+function onSubmit(e) {
+  e.preventDefault();
+  if (S.busy) return;
+  const f = e.target;
+  const kind = f.dataset.form;
+  if (kind === 'first') return submitFirst(f);
+  if (kind === 'new-block') return submitNewBlock(f);
+  if (kind === 'block') return submitBlockEdit(f);
+  if (kind === 'goal') return submitGoal(f);
+  if (kind === 'plan') return submitPlan(f);
+}
+
+function onKey(e) {
+  if (e.key === 'Escape' && S?.selected && document.getElementById('plan-root')) {
+    S.selected = null; S.editing = null; renderBody();
+  }
+}
+
+function focusDetail() {
+  const d = document.getElementById('plan-detail');
+  if (!d) return;
+  const field = d.querySelector('input, textarea');
+  if (field) field.focus({ preventScroll: true });
+  if (matchMedia('(max-width: 1100px)').matches) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 저장
+async function submitFirst(form) {
+  const fd = new FormData(form);
+  const rows = [];
+  for (const d of DOMAINS) {
+    for (const p of [1, 2, 3]) {
+      const kwRaw = fd.get(`kw-${d.key}-${p}`);
+      if (!String(kwRaw || '').trim()) continue;
+      const kw = cleanKeyword(kwRaw);
+      const mn = cleanMeaning(fd.get(`mn-${d.key}-${p}`));
+      if (!kw.ok) return toast(kw.message, 'warn');
+      if (!mn.ok) return toast(mn.message, 'warn');
+      rows.push({ domain: d.key, position: p, keyword: kw.value, meaning: mn.value });
+    }
+  }
+  if (!rows.length) return toast('키워드를 하나 이상 적어 주세요. 한 칸만 채워도 됩니다.', 'warn');
+  // 한 칸씩 저장 — 중간에 실패해도 저장된 칸은 남고, 다시 누르면 빈 칸만 채운다
+  await run(async () => { for (const r of rows) await repo.createBlock(S.profile.id, r); }, `블록 ${rows.length}개를 지도에 그렸습니다`);
+}
+
+async function submitNewBlock(form) {
+  const kw = cleanKeyword(form.keyword.value);
+  const mn = cleanMeaning(form.meaning.value);
+  if (!kw.ok) return toast(kw.message, 'warn');
+  if (!mn.ok) return toast(mn.message, 'warn');
+  const { domain, pos } = form.dataset;
+  let created = null;
+  await run(async () => {
+    created = await repo.createBlock(S.profile.id, { domain, position: Number(pos), keyword: kw.value, meaning: mn.value });
+  }, '블록을 만들었습니다');
+  if (created) { S.selected = created.id; S.editing = 'goal-new'; renderBody(); focusDetail(); }
+}
+
+async function submitBlockEdit(form) {
+  const kw = cleanKeyword(form.keyword.value);
+  const mn = cleanMeaning(form.meaning.value);
+  if (!kw.ok) return toast(kw.message, 'warn');
+  if (!mn.ok) return toast(mn.message, 'warn');
+  await run(() => repo.updateBlock(S.profile.id, S.selected, { keyword: kw.value, meaning: mn.value }), '블록을 고쳤습니다');
+}
+
+async function submitGoal(form) {
+  const mode = form.dataset.mode;
+  const goal = currentGoal(S.data.goals, S.selected, S.year);
+  const raw = form.goal.value;
+  if (mode === 'goal-close:done' && !raw.trim()) {
+    return run(() => repo.closeGoal(S.profile.id, goal, 'done', null), '「이룸」으로 남겼습니다');
+  }
+  const g = cleanGoal(raw);
+  if (!g.ok) return toast(g.message, 'warn');
+  if (mode === 'goal-new') return run(() => repo.createGoal(S.profile.id, { blockId: S.selected, year: S.year, goal: g.value }), '올해 목표를 적었습니다');
+  if (mode === 'goal-edit') return run(() => repo.editGoal(S.profile.id, goal.id, g.value), '목표를 다듬었습니다');
+  if (mode.startsWith('goal-close:')) {
+    const status = mode.split(':')[1];
+    return run(() => repo.closeGoal(S.profile.id, goal, status, g.value), status === 'done' ? '이룸으로 남기고 다음 목표를 적었습니다' : '새 목표로 바꿨습니다');
+  }
+}
+
+async function submitPlan(form) {
+  const p = cleanPlan(form.plan.value);
+  if (!p.ok) return toast(p.message, 'warn');
+  await run(() => repo.savePlan(S.profile.id, { blockId: S.selected, monthStart: S.month, planText: p.value }), p.value ? '실천계획을 저장했습니다' : '이번 달은 쉬어 가는 블록으로 두었습니다');
+}
+
+async function releaseSelected() {
+  const b = S.data.blocks.find((x) => x.id === S.selected);
+  if (!b) return;
+  const ok = await confirmDialog({
+    title: `「${b.keyword}」 블록을 내려놓을까요?`,
+    message: '지도에서 빠지고 그 자리가 비워집니다. 지금까지의 목표·계획 기록은 지워지지 않고 남습니다. 걸려 있던 프로젝트·반복업무는 「블록에 안 걸린 것」으로 옮겨집니다.',
+    confirmText: '내려놓기',
+    danger: true,
+  });
+  if (!ok) return;
+  await run(() => repo.releaseBlock(S.profile.id, b.id), '블록을 내려놓았습니다');
+  S.selected = null;
+  renderBody();
+}

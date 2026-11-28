@@ -5,6 +5,7 @@ import { renderReports } from './pages/reports.js';
 import { renderMonthly } from './pages/monthly.js';
 import { renderYearly } from './pages/yearly.js';
 import { renderGoals } from './pages/goals.js';
+import { renderPlan } from './pages/plan.js';
 import { renderProjects } from './pages/projects.js';
 import { renderRecurring } from './pages/recurring.js';
 import { renderPending } from './pages/pending.js';
@@ -22,6 +23,7 @@ class Router {
       '/weekly': renderReports, // 주간 리포트 (renderReports 사용)
       '/monthly': renderMonthly, // 월간 리포트
       '/yearly': renderYearly, // 연간 리포트
+      '/plan': renderPlan,
       '/goals': renderGoals,
       '/projects': renderProjects,
       '/recurring': renderRecurring

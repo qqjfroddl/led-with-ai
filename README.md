@@ -127,6 +127,19 @@ npm run build
 회사 메일 전체가 걸린 DNS를 건드리게 된다. Gmail은 DNS를 건드리지 않고, 실제 발신 계정이라 스팸함에 덜 빠진다(2026-10-22 소장님 결정).
 대신 앱 비밀번호는 계정 메일 발송 권한이므로 이 앱 전용으로 발급하고 Vercel sensitive 변수에만 둔다.
 
+## 인생관리 2.0 — 내 관심 지도(9블록) (2026-11-29, 브랜치 `v2`)
+
+계획 › **한눈에 보기**(`#/plan`). 사슬: 9블록(나침반 키워드, 연도 없음) → 블록별 올해 목표(진행 중 1개) → 블록별 월 실천계획 → 오늘 할일.
+프로젝트·반복업무는 원할 때만 블록에 건다(`block_id` 빈 칸 허용).
+
+- DB: `supabase/create_life_blocks.sql` — 새 테이블 `life_blocks`·`block_goals`·`block_monthly_plans` + `projects.block_id`·`recurring_tasks.block_id`. 기존 데이터는 바꾸지 않는다. 맨 아래 주석이 되돌리기 SQL
+  - 영역당 3개(부분 고유 인덱스), 블록·연도당 진행 중 목표 1개, 남의 블록 연결 금지(복합 FK), RLS = 본인 + 승인·만료 전
+- 코드: 순수 로직 `src/utils/lifeBlocks.js`(테스트 `tests/life-blocks.test.js`) · DB 입출력 `src/services/lifeBlocksRepo.js` · 화면 `src/pages/plan.js` + `src/styles/plan.css`
+- 테이블이 없으면(마이그레이션 전) 화면은 「준비 중」을 보여 준다 — 미리보기 배포가 운영 DB를 써도 안전
+- 원칙: 지도 칸에는 키워드·의미 한 줄·올해 목표만(숫자·달성률·꼬리표 없음). 블록은 지우지 않고 「내려놓기」, 목표는 이룸·바꿈으로 닫아 이력을 남긴다
+- 검증: SQL 제약·RLS는 `~/runtime/_led-harness/pgtest/test-life-blocks.mjs`(PGlite), 화면은 `~/runtime/_led-harness/plan_e2e.py`(가짜 DB)
+- 계획서: `AI-Team/projects/인생관리AI앱/9블록-마이그레이션-계획서_2026-11-28.md`
+
 ## 외부 API와 MCP (2026-09-23)
 
 소장님 **본인 계정** 기록을 클로드 코드·디스코드 봇에서 조회·추가·수정하는 통로다.
