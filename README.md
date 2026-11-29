@@ -141,6 +141,18 @@ npm run build
 - 계획서: `AI-Team/projects/인생관리AI앱/9블록-마이그레이션-계획서_2026-11-28.md`
 - 운영 DB 열기·미리보기 로그인 설정(소장님 작업): `docs/인생관리2.0_DB열기_소장님작업.md`
 
+## 인생관리 2.0 — 오늘 화면 개편·타이머·문장·폰 알림 (2026-11-29, 브랜치 `v2`)
+
+- 1단계(DB 없음): 메뉴(PC 사이드바·폰 아래 탭) `src/components/navigation.js`·`src/shell/*` · 꾸미기(기기별 `led-look`) · 집중 타이머 `src/features/focusTimer/` · 사용 방법 `src/pages/help.js`
+- 2단계 `supabase/create_v2_phase2.sql`(생성물 — 고칠 땐 `v2_phase2.template.sql` + `node scripts/build-v2-phase2-sql.mjs`): 루틴 세부 설정 `src/features/routineSettings/` · 집중 시간 `focus_sessions`(`timerDbStore.js`) · 오늘의 문장 `src/features/quotes/`(성경 개역개정 — **공개 전 대한성서공회 사용 허락 확인**)
+- 3단계 `supabase/create_v2_phase3.sql` + `create_v2_phase3_cron.sql`: 폰 알림
+  - 앱: `/sw.js`(알림 전용, 캐시 없음) · `/manifest.webmanifest` · 꾸미기 › 폰 알림 `src/features/push/`
+  - 서버: `api/push-tick.js`(1분마다 Supabase pg_cron+pg_net이 호출, `push_log`로 중복 방지) · `api/push-test.js`(본인 시험 1분 1회) · 규칙 `api/_lib/push-rules.js`
+  - 환경변수(Vercel): `VITE_VAPID_PUBLIC_KEY`·`VAPID_PUBLIC_KEY`·`VAPID_PRIVATE_KEY`·`PUSH_TICK_SECRET` (원본 소장님 맥 `~/.secrets/`)
+  - Supabase Vault: `led_push_tick_secret`(=PUSH_TICK_SECRET), `led_push_tick_url`(발표 전 = 미리보기 주소 + 자동화 우회 토큰, **발표 뒤 운영 주소로 바꾸고 우회 토큰 삭제**)
+- 새 테이블이 없으면 모든 새 기능은 조용히 「곧 열립니다」 — 미리보기가 운영 DB를 써도 안전
+- 검증: `~/runtime/_led-harness/`(가짜 DB 화면 시험 `today_e2e.py`·`plan_e2e.py`, PGlite SQL 시험 `pgtest/`)
+
 ## 외부 API와 MCP (2026-09-23)
 
 소장님 **본인 계정** 기록을 클로드 코드·디스코드 봇에서 조회·추가·수정하는 통로다.
