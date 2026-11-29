@@ -2871,7 +2871,7 @@ async function loadReflection(date, profile) {
       .select('*')
       .eq('user_id', profile.id)
       .eq('date', date)
-      .single();
+      .maybeSingle(); // 그날 성찰이 없으면 406 대신 null(2026-11-29)
 
     if (error && error.code !== 'PGRST116') { // PGRST116은 "no rows returned" 에러
       throw error;
