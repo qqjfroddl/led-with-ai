@@ -19,7 +19,7 @@ function config(env = process.env) {
     key: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY,
     vapidPublic: env.VAPID_PUBLIC_KEY,
     vapidPrivate: env.VAPID_PRIVATE_KEY,
-    vapidSubject: env.VAPID_SUBJECT || 'mailto:noreply@led-with-ai.vercel.app',
+    vapidSubject: env.VAPID_SUBJECT || 'https://led-with-ai.vercel.app', // 푸시 서비스에 알리는 연락처(앱 주소)
   };
   c.missing = ['secret', 'url', 'key', 'vapidPublic', 'vapidPrivate'].filter((k) => !c[k]);
   return c;
