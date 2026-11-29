@@ -3,6 +3,7 @@ import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getToday } from '../utils/date.js';
+import { mountRoutineSettings } from '../features/routineSettings/index.js';
 
 // 피드백 적용 버튼 이벤트 핸들러 (중복 등록 방지를 위한 모듈 레벨 변수)
 let applyFeedbackClickHandler = null;
@@ -115,6 +116,9 @@ export async function renderGoals() {
           <button id="edit-routines-btn" class="btn btn-secondary">수정하기</button>
         </div>
       </div>
+
+      <!-- 루틴 세부 설정(인생관리 2.0): 영역·시각·알림·성찰 연결 — 보기 모드에서만 -->
+      <div id="routine-settings-host" class="mt-1_5rem"></div>
 
       <!-- 편집 모드 -->
       <div class="d-none" id="routines-edit-mode">
@@ -861,6 +865,17 @@ export async function renderGoals() {
         applySplitVisibility();
 
         switchToViewMode();
+        mountRoutineSettingsHost();
+      }
+
+      // 루틴 세부 설정 패널: 처음엔 붙이고, 루틴이 바뀌면 줄만 다시 그린다(설정·저장 상태 유지)
+      let routineSettingsHandle = null;
+      function mountRoutineSettingsHost() {
+        const host = document.getElementById('routine-settings-host');
+        if (!host) return;
+        const routines = { morning: morningRoutines, daytime: daytimeRoutines, night: nightRoutines, ...(weekendSplit ? { weekend: wkRoutines } : {}) };
+        if (routineSettingsHandle && host.childElementCount) routineSettingsHandle.refresh(routines);
+        else routineSettingsHandle = mountRoutineSettings(host, { userId: profile.id, routines });
       }
 
       function escapeRoutineText(v) {
@@ -873,6 +888,7 @@ export async function renderGoals() {
       async function switchToViewMode() {
         document.getElementById('routines-view-mode').style.display = 'block';
         document.getElementById('routines-edit-mode').style.display = 'none';
+        const rsHost = document.getElementById('routine-settings-host'); if (rsHost) rsHost.hidden = false;
         document.getElementById('routines-loading').style.display = 'none';
         isEditMode = false;
         
@@ -897,6 +913,7 @@ export async function renderGoals() {
       function switchToEditMode() {
         document.getElementById('routines-view-mode').style.display = 'none';
         document.getElementById('routines-edit-mode').style.display = 'block';
+        const rsHost = document.getElementById('routine-settings-host'); if (rsHost) rsHost.hidden = true; // 고치는 중엔 세부 설정 숨김
         document.getElementById('routines-loading').style.display = 'none';
         isEditMode = true;
         renderEditInputs();

@@ -11,7 +11,9 @@ import { loadCategoryOrder, saveCategoryOrder, normalizeCategoryOrder } from '..
 import { router } from '../router.js';
 import { arrangeToday } from '../shell/todayBoard.js';
 import { mountPhoto } from '../shell/photoWidget.js';
+import { mountQuote } from '../features/quotes/index.js';
 import { mountTodayTimer } from '../shell/todayTimer.js';
+import { mountRoutineExtras, checkReflectionLinked } from '../shell/todayRoutineExtras.js';
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -276,6 +278,19 @@ export async function renderToday() {
       </div>
     </div>
 
+    <!-- 오늘의 문장 (꾸미기 위젯, 인생관리 2.0) -->
+    <div id="today-quote-section" class="card today-widget-card">
+      <div class="card-header d-flex jc-space-between ai-center pb-0_75rem mb-0_75rem">
+        <div class="d-flex ai-center gap-0_5rem">
+          <div class="card-title fz-1_25rem m-0">오늘의 문장</div>
+          <button id="toggle-quote" class="btn-icon bg-transparent bd-none p-0_25rem cur-pointer" aria-label="오늘의 문장 접기·펼치기">
+            <i class="w-20px h-20px" data-lucide="chevron-down"></i>
+          </button>
+        </div>
+      </div>
+      <div id="quote-content"></div>
+    </div>
+
     <!-- 집중 타이머 (꾸미기 위젯, 인생관리 2.0) -->
     <div id="today-timer-section" class="card today-widget-card">
       <div class="card-header d-flex jc-space-between ai-center pb-0_75rem mb-0_75rem">
@@ -407,7 +422,9 @@ export async function renderToday() {
       
       arrangeToday(); // 꾸미기: 카드 순서·좌우·숨김 (인생관리 2.0)
       mountPhoto(document.getElementById('photo-content'));
-      mountTodayTimer(document.getElementById('timer-content'));
+      mountQuote(document.getElementById('quote-content'), { userId: profile.id, getToday: () => getToday(timezone) });
+      mountTodayTimer(document.getElementById('timer-content'), { userId: profile.id });
+      mountRoutineExtras(profile.id); // 루틴 영역·시각 표시, 성찰 연결 (2단계 — 테이블 없으면 조용히 건너뜀)
       // 루틴·할일·성찰은 서로 다른 영역에 그리므로 동시에 불러온다 (2026-09-13 P0-3: 직렬 대기 제거)
       await Promise.all([
         loadRoutines(selectedDate, profile),
@@ -956,6 +973,7 @@ function setupEventHandlers(date, profile, timezone) {
   setupToggle('toggle-reflection', 'reflection-content');
 
   // 집중 타이머·사진 위젯 토글 (인생관리 2.0)
+  setupToggle('toggle-quote', 'quote-content');
   setupToggle('toggle-timer', 'timer-content');
   setupToggle('toggle-photo', 'photo-content');
 
@@ -3495,7 +3513,9 @@ async function saveReflection(date, profile) {
 
     if (error) throw error;
 
-    toast('성찰이 저장되었습니다.');
+    // 「성찰 연결」 루틴 자동 체크(오늘 화면에 보이는 날짜 기준, 이미 한 것은 그대로)
+    const linked = checkReflectionLinked();
+    toast(linked ? `성찰이 저장되었습니다. 연결된 루틴 ${linked}개를 체크했어요.` : '성찰이 저장되었습니다.');
     
     // ✅ 저장 후 섹션 접기
     const content = document.getElementById('reflection-content');

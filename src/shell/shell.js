@@ -5,6 +5,8 @@ import { THEMES, readSavedTheme, isDarkActive } from '../theme.js';
 import {
   ACCENTS, CHECKS, CARDS, readLook, saveLook, setLook, setCard, moveCard, accentVars,
 } from './lookPrefs.js';
+import { getCurrentProfile } from '../utils/auth.js';
+import { mountPushPanel } from '../features/push/pushPanel.js';
 
 const store = () => { try { return window.localStorage; } catch { return null; } };
 let look = readLook(store());
@@ -167,6 +169,10 @@ function renderPanelBody() {
       <div class="look-row">${chip('mmenu', 'bottom', '아래', look.mmenu === 'bottom')}${chip('mmenu', 'top', '위', look.mmenu === 'top')}</div>
     </section>
     <section class="look-sec">
+      <h3>폰 알림</h3>
+      <div id="look-push"><p class="look-note">불러오는 중…</p></div>
+    </section>
+    <section class="look-sec">
       <h3>오늘 화면 카드</h3>
       <div class="look-sub">컴퓨터에서 칸 수 (스마트폰은 늘 한 줄)</div>
       <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
@@ -182,4 +188,6 @@ function renderPanelBody() {
           </span>
         </li>`).join('')}</ul>
     </section>`;
+  // 폰 알림 칸은 로그인 사용자가 필요해 따로 채운다(패널을 열 때마다 기기 상태를 다시 확인)
+  getCurrentProfile().then((p) => mountPushPanel(document.getElementById('look-push'), { userId: p?.id })).catch(() => {});
 }

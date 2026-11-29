@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { tick } from '../api/push-tick.js';
+
+const c = { secret: 's', url: 'x', key: 'k', vapidPublic: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', vapidPrivate: 'UUxI4O8-FbRouAevSmBQ6o18hgE4nSG3qwvJTfKc-ls', vapidSubject: 'mailto:t@example.com', missing: [] };
+const R = (id, title, cat) => ({ id, user_id: 'u1', title, is_active: true, deleted_at: null, created_at: '2026-01-01T00:00:00Z', schedule: { type: 'daily', category: cat, active_from_date: '2026-01-01' } });
+
+function fakeDb(tables) {
+  const log = [];
+  const deleted = []; const patched = [];
+  return {
+    log, deleted, patched,
+    async get(path) { const t = path.split('?')[0]; return tables[t] || []; },
+    async insertNew(table, rows) {
+      const fresh = rows.filter((r) => !log.some((l) => l.user_id === r.user_id && l.kind === r.kind && l.ref === r.ref && l.day === r.day));
+      log.push(...fresh); return fresh;
+    },
+    async patch(path, body) { patched.push([path, body]); },
+    async del(path) { deleted.push(path); },
+  };
+}
+
+const base = () => ({
+  routine_settings: [{ user_id: 'u1', slot: 'night', title: '성찰노트', time_of_day: '22:00:00' }],
+  notification_prefs: [],
+  profiles: [{ id: 'u1', timezone: 'Asia/Seoul', status: 'approved', expires_at: null }],
+  push_subscriptions: [{ id: 'd1', user_id: 'u1', endpoint: 'https://push.example/1', p256dh: 'p', auth: 'a', fail_count: 0 }, { id: 'd2', user_id: 'u1', endpoint: 'https://push.example/2', p256dh: 'p', auth: 'a', fail_count: 0 }],
+  routines: [R('r1', '성찰노트', 'night')], routine_logs: [], daily_reflections: [],
+});
+const now = new Date('2026-11-30T13:01:00Z'); // 22:01 KST
+
+test('기기 2대에 보내고, 같은 분에 다시 불려도 두 번 보내지 않음', async () => {
+  const db = fakeDb(base()); const sentTo = [];
+  const send = async (sub, payload) => { sentTo.push([sub.endpoint, JSON.parse(payload).title]); };
+  const r1 = await tick({ now, c, db, send });
+  assert.deepEqual(r1, { picked: 1, sent: 2 });
+  assert.deepEqual(sentTo.map((x) => x[1]), ['성찰노트', '성찰노트']);
+  const r2 = await tick({ now: new Date('2026-11-30T13:02:00Z'), c, db, send });
+  assert.deepEqual(r2, { picked: 0, sent: 0 });
+});
+
+test('사라진 구독(410)은 지우고, 다른 실패는 횟수만 올림', async () => {
+  const db = fakeDb(base());
+  const send = async (sub) => { const e = new Error('x'); e.statusCode = sub.endpoint.endsWith('1') ? 410 : 500; throw e; };
+  const r = await tick({ now, c, db, send });
+  assert.equal(r.sent, 0);
+  assert.deepEqual(db.deleted, ['push_subscriptions?id=eq.d1']);
+  assert.deepEqual(db.patched[0], ['push_subscriptions?id=eq.d2', { fail_count: 1 }]);
+});
+
+test('이미 체크한 루틴·기기 없는 사람·만료된 사람은 안 보냄', async () => {
+  const t = base(); t.routine_logs = [{ user_id: 'u1', routine_id: 'r1', date: '2026-11-30' }];
+  assert.deepEqual(await tick({ now, c, db: fakeDb(t), send: async () => {} }), { picked: 0, sent: 0 });
+  const t2 = base(); t2.push_subscriptions = [];
+  assert.deepEqual(await tick({ now, c, db: fakeDb(t2), send: async () => {} }), { picked: 0, sent: 0 });
+  const t3 = base(); t3.profiles = [{ id: 'u1', timezone: 'Asia/Seoul', status: 'approved', expires_at: '2026-11-01' }];
+  assert.deepEqual(await tick({ now, c, db: fakeDb(t3), send: async () => {} }), { picked: 0, sent: 0 });
+});
+
+test('시험 알림: 본인만, 같은 분 두 번째는 막힘', async () => {
+  const db = fakeDb(base()); let n = 0;
+  const send = async () => { n++; };
+  const a = await tick({ now, c, db, send, onlyUser: 'u1', test: true });
+  const b = await tick({ now, c, db, send, onlyUser: 'u1', test: true });
+  assert.deepEqual([a.picked, b.picked, n], [1, 0, 2]);
+});

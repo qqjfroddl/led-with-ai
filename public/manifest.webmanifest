@@ -1,0 +1,16 @@
+{
+  "name": "인생관리시스템",
+  "short_name": "인생관리",
+  "description": "미루는 습관을 이기는 인생관리시스템 — 할일·루틴·성찰",
+  "lang": "ko",
+  "start_url": "/#/today",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F2F1EF",
+  "theme_color": "#F2F1EF",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

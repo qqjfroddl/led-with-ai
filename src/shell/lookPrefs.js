@@ -27,6 +27,7 @@ export const CARDS = [
   { id: 'routine', label: '오늘 루틴' },
   { id: 'todo', label: '오늘 할일' },
   { id: 'refl', label: '하루 성찰' },
+  { id: 'quote', label: '오늘의 문장', widget: true },
   { id: 'timer', label: '집중 타이머', widget: true },
   { id: 'photo', label: '사진', widget: true },
 ];
@@ -42,6 +43,7 @@ export const DEFAULT_LOOK = Object.freeze({
   cards: [
     { id: 'routine', col: 'L', show: true, folded: false },
     { id: 'todo', col: 'R', show: true, folded: false },
+    { id: 'quote', col: 'L', show: true, folded: false },
     { id: 'timer', col: 'R', show: true, folded: false },
     { id: 'refl', col: 'L', show: true, folded: false },
     { id: 'photo', col: 'R', show: false, folded: false },

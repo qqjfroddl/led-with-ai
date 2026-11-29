@@ -7,6 +7,7 @@ export const CARD_SECTIONS = {
   routine: { section: 'today-routines-section', content: 'routines-content', toggle: 'toggle-routines' },
   todo: { section: 'today-todos-section', content: 'todos-content', toggle: 'toggle-todos' },
   refl: { section: 'today-reflection-section', content: 'reflection-content', toggle: 'toggle-reflection' },
+  quote: { section: 'today-quote-section', content: 'quote-content', toggle: 'toggle-quote' },
   timer: { section: 'today-timer-section', content: 'timer-content', toggle: 'toggle-timer' },
   photo: { section: 'today-photo-section', content: 'photo-content', toggle: 'toggle-photo' },
 };

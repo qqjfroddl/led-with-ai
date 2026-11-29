@@ -37,6 +37,12 @@
   </script>
   
   <meta name="theme-color" content="#F8F4EC">
+  <!-- 홈 화면 앱(PWA): 아이폰은 홈 화면에 추가해야 알림을 받는다 -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="인생관리">
   <!-- 저장된 테마를 CSS보다 먼저 건다 (깜빡임 방지). 규칙은 src/theme.js와 같아야 한다 -->
   <script>
     (function () {
@@ -69,14 +75,15 @@
   <script type="module" src="/src/main.js"></script>
   
   <script>
-    // 1. 서비스 워커 강제 제거 (이전 앱 캐시 문제 해결)
+    // 서비스 워커: 알림 전용 /sw.js만 남기고 예전 앱 캐시 워커는 지운다(이전 앱 캐시 문제 해결은 그대로 유지)
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(function(registrations) {
-        for(let registration of registrations) {
-          console.log('Unregistering service worker:', registration);
-          registration.unregister();
-        }
+      navigator.serviceWorker.getRegistrations().then(function (registrations) {
+        registrations.forEach(function (r) {
+          var url = (r.active || r.waiting || r.installing || {}).scriptURL || '';
+          if (!/\/sw\.js$/.test(url)) r.unregister();
+        });
       });
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
     }
   </script>
 </body>

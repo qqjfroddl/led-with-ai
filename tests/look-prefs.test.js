@@ -48,19 +48,19 @@ test('read/save: 깨진 값·저장소 오류에도 기본값', () => {
 });
 
 test('moveCard: 같은 칸 안에서만 자리 바꿈, 끝에서는 그대로', () => {
-  let l = normalizeLook(null); // L: routine, refl / R: todo, timer, photo
+  let l = normalizeLook(null); // L: routine, quote, refl / R: todo, timer, photo
   l = moveCard(l, 'refl', -1);
-  assert.deepEqual(layoutCards(l).L, ['refl', 'routine']);
-  const same = moveCard(l, 'refl', -1);
-  assert.deepEqual(layoutCards(same).L, ['refl', 'routine']);
+  assert.deepEqual(layoutCards(l).L, ['routine', 'refl', 'quote']);
+  l = moveCard(moveCard(l, 'refl', -1), 'refl', -1);
+  assert.deepEqual(layoutCards(l).L, ['refl', 'routine', 'quote']);
   l = moveCard(l, 'timer', -1);
   assert.deepEqual(layoutCards(l).R, ['timer', 'todo']);
 });
 
 test('layoutCards: 숨긴 카드 빼고, 1칸·폰이면 한 줄', () => {
   const l = normalizeLook(null);
-  assert.deepEqual(layoutCards(l), { L: ['routine', 'refl'], R: ['todo', 'timer'] });
-  assert.deepEqual(layoutCards(l, { narrow: true }).L, ['routine', 'todo', 'timer', 'refl']);
+  assert.deepEqual(layoutCards(l), { L: ['routine', 'quote', 'refl'], R: ['todo', 'timer'] });
+  assert.deepEqual(layoutCards(l, { narrow: true }).L, ['routine', 'todo', 'quote', 'timer', 'refl']);
   assert.deepEqual(layoutCards(setLook(l, 'cols', 1)).R, []);
 });
 

@@ -165,3 +165,18 @@ html[data-bigdate="1"] .date-display-btn #date-display-text { font-size: 1.2rem;
 .photo-empty .photo-btn { margin-top: .4rem; }
 /* 폰: 할일 줄은 버튼이 이미 4개라 ▶를 빼고 누적 배지만 — 할일로 집중은 타이머 카드 「무엇을」에서 고른다 */
 @media (max-width: 767px) { .todo-item .ft-slot .ft-play { display: none; } }
+
+/* 루틴 줄의 시각·영역 꼬리표(루틴 세부 설정) — 할일과 같은 영역 색 */
+.rt-meta { display: inline-flex; align-items: center; gap: .3rem; flex: none; }
+.rt-time { display: inline-flex; align-items: center; gap: 2px; font-size: .72rem; color: var(--t-muted); font-variant-numeric: tabular-nums; }
+.rt-area { font-size: .68rem; font-weight: 700; border-radius: 999px; padding: .05rem .45rem; }
+.rt-area[data-area="work"] { color: var(--t-cat-work); background: var(--t-cat-work-soft); }
+.rt-area[data-area="job"] { color: var(--t-cat-job); background: var(--t-cat-job-soft); }
+.rt-area[data-area="self_dev"] { color: var(--t-accent2); background: var(--t-accent2-soft); }
+.rt-area[data-area="personal"] { color: var(--t-cat-personal); background: var(--t-cat-personal-soft); }
+
+/* 꾸미기 › 폰 알림 */
+.push-state { font-size: .85rem; color: var(--t-text2); margin-bottom: .45rem; }
+.push-state.is-on b { color: var(--t-success); }
+.push-time { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .82rem; color: var(--t-text2); margin: .3rem 0; }
+.push-time input { font: inherit; font-size: .85rem; color: var(--t-text); background: var(--t-input-bg, var(--t-surface)); border: 1px solid var(--t-line2); border-radius: 8px; padding: .25rem .4rem; }

@@ -4,6 +4,9 @@
 // - 타이머 「다 끝났어요 ✓」 → 그 할일·루틴 체크(자동 체크는 하지 않는다 — 사용자가 끝났다고 할 때만)
 import { initFocusTimer, mountWidget, spentBadgeHtml, playButtonHtml } from '../features/focusTimer/index.js';
 import { getToday } from '../utils/date.js';
+import { supabase } from '../config/supabase.js';
+import { createDbStore } from '../features/focusTimer/timerDbStore.js';
+import { isNotMigrated } from '../services/lifeBlocksRepo.js';
 
 let inited = false;
 let observer = null;
@@ -42,11 +45,13 @@ function onComplete(target) {
   if (box && !box.checked && !box.disabled) box.click(); // 기존 체크 처리(저장·취소선)를 그대로 탄다
 }
 
-export function mountTodayTimer(el) {
+export function mountTodayTimer(el, { userId } = {}) {
   if (!el) return;
   if (!inited) {
     inited = true;
     initFocusTimer({
+      // 집중 시간은 DB(focus_sessions)에 쌓는다. 테이블이 없으면 기기 저장으로 동작
+      store: userId ? createDbStore({ supabase, userId, isNotMigrated, today: () => getToday(), onLoad: () => decorateAll() }) : undefined,
       getToday: () => getToday(),
       // 고르기 화면의 대상 목록 = 지금 화면에 있는 안 끝난 할일·루틴
       getTargets: () => [...document.querySelectorAll(ITEM_SEL)].filter((el) => !el.querySelector('input[type="checkbox"]')?.checked).map(targetOf),
