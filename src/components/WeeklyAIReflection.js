@@ -52,7 +52,7 @@ async function getWeeklyAIReflection(weekStart) {
       .select('*')
       .eq('user_id', userId)
       .eq('week_start', weekStart)
-      .single();
+      .maybeSingle(); // 이번 주 성찰이 없으면 406 대신 null(2026-11-29)
     
     const timeoutPromise = new Promise((_, reject) => 
       setTimeout(() => reject(new Error('Query timeout')), 3000)
