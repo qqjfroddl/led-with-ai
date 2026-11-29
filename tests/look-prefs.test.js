@@ -85,3 +85,14 @@ test('effectiveCols: 컴퓨터·넓은 폰·세로 폰', () => {
   assert.deepEqual(layoutCards(l, { cols: 2 }).R, ['todo', 'timer']);
   assert.deepEqual(layoutCards(l, { cols: 1 }).R, []);
 });
+
+test('moveCard: 꺼 둔 카드는 건너뛴다', () => {
+  // R: todo, timer, photo(기본 꺼짐) → timer를 끄면 photo를 켜도 todo와 바로 자리를 바꾼다
+  let l = setCard(setCard(normalizeLook(null), 'timer', { show: false }), 'photo', { show: true });
+  l = moveCard(l, 'photo', -1);
+  assert.deepEqual(layoutCards(l).R, ['photo', 'todo']);
+  // 오늘의 문장을 끄고 refl을 위로 → routine 위로 바로 올라간다
+  let m = setCard(normalizeLook(null), 'quote', { show: false });
+  m = moveCard(m, 'refl', -1);
+  assert.deepEqual(layoutCards(m).L, ['refl', 'routine']);
+});

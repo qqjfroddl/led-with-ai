@@ -22,6 +22,8 @@ export function applyLook(next = look) {
   root.dataset.mmenu = look.mmenu;
   root.dataset.check = look.check;
   root.dataset.bigdate = look.bigDate ? '1' : '0';
+  // 타이머 카드를 끄면 루틴·할일 옆 ▶·누적 시간도 함께 감춘다(CSS)
+  root.dataset.timer = look.cards.find((c) => c.id === 'timer')?.show ? 'on' : 'off';
   const vars = accentVars(look, isDarkActive(readSavedTheme()));
   for (const k of ['--t-accent', '--t-accent-soft', '--t-accent-line', '--t-on-accent']) {
     if (vars) root.style.setProperty(k, vars[k]); else root.style.removeProperty(k);
@@ -136,8 +138,31 @@ function renderPanelBody() {
   if (!body) return;
   const theme = readSavedTheme();
   const cardLabel = Object.fromEntries(CARDS.map((c) => [c.id, c.label]));
-  const core = new Set(['routine', 'todo']);
   body.innerHTML = `
+    <section class="look-sec">
+      <h3>오늘 화면 카드</h3>
+      <div class="look-sub">켜고 끄는 카드 (끄면 오늘 화면에서 사라집니다)</div>
+      <div class="look-toggles">${CARDS.filter((c) => c.widget).map((w) => {
+        const on = !!look.cards.find((c) => c.id === w.id)?.show;
+        return `<button type="button" class="look-toggle${on ? ' is-on' : ''}" role="switch" aria-checked="${on}" data-card-act="show" data-card="${w.id}">
+          <span>${w.label}</span><span class="look-switch" aria-hidden="true"></span><small>${on ? '켜짐' : '꺼짐'}</small></button>`;
+      }).join('')}</div>
+      <div class="look-sub">컴퓨터 칸 수</div>
+      <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
+      <div class="look-sub">스마트폰·태블릿 칸 수 (폰을 가로로 돌렸을 때·태블릿 · 세로 폰은 늘 한 줄)</div>
+      <div class="look-row">${chip('mcols', '1', '한 줄', look.mcols === 1)}${chip('mcols', '2', '두 줄', look.mcols === 2)}</div>
+      <div class="look-sub">순서·위치</div>
+      <ul class="look-cards">${look.cards.filter((c) => c.show).map((c) => `
+        <li>
+          <span class="look-card-name">${cardLabel[c.id]}</span>
+          <span class="look-card-acts">
+            <button type="button" data-card-act="up" data-card="${c.id}" aria-label="${cardLabel[c.id]} 위로">↑</button>
+            <button type="button" data-card-act="down" data-card="${c.id}" aria-label="${cardLabel[c.id]} 아래로">↓</button>
+            ${look.cols === 2 || look.mcols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 왼쪽·오른쪽 바꾸기">${c.col === 'L' ? '왼쪽' : '오른쪽'}</button>` : ''}
+            <button type="button" data-card-act="fold" data-card="${c.id}" aria-pressed="${c.folded}">${c.folded ? '접어서 시작' : '펼쳐서 시작'}</button>
+          </span>
+        </li>`).join('')}</ul>
+    </section>
     <section class="look-sec">
       <h3>바탕 테마</h3>
       <div class="look-themes">${THEMES.map((t) => `
@@ -171,24 +196,6 @@ function renderPanelBody() {
     <section class="look-sec">
       <h3>폰 알림</h3>
       <div id="look-push"><p class="look-note">불러오는 중…</p></div>
-    </section>
-    <section class="look-sec">
-      <h3>오늘 화면 카드</h3>
-      <div class="look-sub">컴퓨터 칸 수</div>
-      <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
-      <div class="look-sub">스마트폰·태블릿 칸 수 (폰을 가로로 돌렸을 때·태블릿 · 세로 폰은 늘 한 줄)</div>
-      <div class="look-row">${chip('mcols', '1', '한 줄', look.mcols === 1)}${chip('mcols', '2', '두 줄', look.mcols === 2)}</div>
-      <ul class="look-cards">${look.cards.map((c) => `
-        <li class="${c.show ? '' : 'is-off'}">
-          <span class="look-card-name">${cardLabel[c.id]}</span>
-          <span class="look-card-acts">
-            <button type="button" data-card-act="up" data-card="${c.id}" aria-label="${cardLabel[c.id]} 위로">↑</button>
-            <button type="button" data-card-act="down" data-card="${c.id}" aria-label="${cardLabel[c.id]} 아래로">↓</button>
-            ${look.cols === 2 || look.mcols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 왼쪽·오른쪽 바꾸기">${c.col === 'L' ? '왼쪽' : '오른쪽'}</button>` : ''}
-            <button type="button" data-card-act="fold" data-card="${c.id}" aria-pressed="${c.folded}">${c.folded ? '접어서 시작' : '펼쳐서 시작'}</button>
-            ${core.has(c.id) ? '' : `<button type="button" data-card-act="show" data-card="${c.id}" aria-pressed="${c.show}">${c.show ? '보이기' : '숨김'}</button>`}
-          </span>
-        </li>`).join('')}</ul>
     </section>`;
   // 폰 알림 칸은 로그인 사용자가 필요해 따로 채운다(패널을 열 때마다 기기 상태를 다시 확인)
   getCurrentProfile().then((p) => mountPushPanel(document.getElementById('look-push'), { userId: p?.id })).catch(() => {});

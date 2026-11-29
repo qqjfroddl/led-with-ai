@@ -103,14 +103,15 @@ export function setCard(look, id, patch) {
   return normalizeLook({ ...look, cards: look.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
 }
 
-/** 카드를 같은 칸 안에서 위(-1)·아래(+1)로. 칸이 다른 카드는 건너뛴다(화면에 보이는 순서 기준) */
+/** 카드를 같은 칸 안에서 위(-1)·아래(+1)로. 칸이 다른 카드·꺼 둔 카드는 건너뛴다(화면에 보이는 순서 기준) */
 export function moveCard(look, id, dir) {
   const cards = look.cards.slice();
   const i = cards.findIndex((c) => c.id === id);
   if (i < 0) return normalizeLook(look);
   const col = look.cols === 1 ? null : cards[i].col;
   let j = i + dir;
-  while (j >= 0 && j < cards.length && col && cards[j].col !== col) j += dir;
+  // 칸이 다른 카드·꺼 둔 카드는 목록에 안 보이므로 건너뛴다
+  while (j >= 0 && j < cards.length && ((col && cards[j].col !== col) || !cards[j].show)) j += dir;
   if (j < 0 || j >= cards.length) return normalizeLook(look);
   [cards[i], cards[j]] = [cards[j], cards[i]];
   return normalizeLook({ ...look, cards });
