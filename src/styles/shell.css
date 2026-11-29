@@ -180,3 +180,13 @@ html[data-bigdate="1"] .date-display-btn #date-display-text { font-size: 1.2rem;
 .push-state.is-on b { color: var(--t-success); }
 .push-time { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .82rem; color: var(--t-text2); margin: .3rem 0; }
 .push-time input { font: inherit; font-size: .85rem; color: var(--t-text); background: var(--t-input-bg, var(--t-surface)); border: 1px solid var(--t-line2); border-radius: 8px; padding: .25rem .4rem; }
+
+/* 768~899px(폰 가로·작은 태블릿): 위 가로 메뉴가 5묶음(계획·실행·리뷰·도움·관리)이라 한 줄에 안 들어감 → 줄바꿈 */
+@media (min-width: 768px) and (max-width: 899px) {
+  .top-navigation-grouped { flex-wrap: wrap; row-gap: .5rem; justify-content: center; }
+}
+@media (min-width: 768px) and (max-width: 899px) {
+  .top-navigation-grouped .nav-group { flex: 0 1 auto; }
+}
+/* 폰 가로·폴더블의 두 줄 배치: 반 폭 할일 칸도 좁아 ▶를 빼고 누적 배지만(할일로 집중은 타이머 카드에서 고름) */
+@media (max-width: 899px) { .today-board.is-2col .todo-item .ft-slot .ft-play { display: none; } }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_LOOK, normalizeLook, readLook, saveLook, setLook, setCard, moveCard, layoutCards, accentVars, LOOK_KEY,
+  DEFAULT_LOOK, normalizeLook, readLook, saveLook, setLook, setCard, moveCard, layoutCards, accentVars, LOOK_KEY, effectiveCols,
 } from '../src/shell/lookPrefs.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
@@ -69,4 +69,19 @@ test('accentVars: 밤이면 밝은 값, 없으면 null', () => {
   assert.equal(accentVars(l, false)['--t-accent'], '#2F7A4D');
   assert.equal(accentVars(l, true)['--t-accent'], '#7FBF9A');
   assert.equal(accentVars(normalizeLook(null), false), null);
+});
+
+test('effectiveCols: 컴퓨터·넓은 폰·세로 폰', () => {
+  const l = normalizeLook(null);
+  assert.equal(l.mcols, 2);
+  assert.equal(effectiveCols(l, 1366), 2);
+  assert.equal(effectiveCols(l, 844), 2);   // 폰 가로
+  assert.equal(effectiveCols(l, 673), 1);   // 폴더블 펼침 — 반 폭이 좁아 한 줄
+  assert.equal(effectiveCols(l, 768), 2);   // 태블릿 세로
+  assert.equal(effectiveCols(l, 390), 1);   // 폰 세로
+  assert.equal(effectiveCols(setLook(l, 'mcols', 1), 844), 1);
+  assert.equal(effectiveCols(setLook(l, 'cols', 1), 1366), 1);
+  assert.equal(effectiveCols(setLook(l, 'cols', 1), 844), 2); // 폰 설정은 따로
+  assert.deepEqual(layoutCards(l, { cols: 2 }).R, ['todo', 'timer']);
+  assert.deepEqual(layoutCards(l, { cols: 1 }).R, []);
 });

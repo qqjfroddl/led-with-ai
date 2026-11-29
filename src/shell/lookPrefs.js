@@ -39,7 +39,9 @@ export const DEFAULT_LOOK = Object.freeze({
   accent: null,      // null = 테마 기본 포인트
   check: 'basic',
   bigDate: false,
-  cols: 2,           // PC 오늘 화면 칸 수(1|2). 폰은 늘 1칸
+  cols: 2,           // 컴퓨터(폭 900px 이상) 오늘 화면 칸 수(1|2)
+  mcols: 2,          // 스마트폰·태블릿이 넓을 때(폰 가로 화면·태블릿, 폭 740~899px) 칸 수(1|2) — 2026-11-29 소장님 요청
+                     // 폭 740px 미만(폰 세로·폴더블)은 한 칸이 너무 좁아 늘 1칸
   cards: [
     { id: 'routine', col: 'L', show: true, folded: false },
     { id: 'todo', col: 'R', show: true, folded: false },
@@ -65,6 +67,7 @@ export function normalizeLook(raw) {
     check: oneOf(raw.check, CHECKS.map((c) => c.id), d.check),
     bigDate: raw.bigDate === true,
     cols: raw.cols === 1 ? 1 : 2,
+    mcols: raw.mcols === 1 ? 1 : 2,
     cards: [],
   };
   const known = new Set(CARDS.map((c) => c.id));
@@ -113,10 +116,23 @@ export function moveCard(look, id, dir) {
   return normalizeLook({ ...look, cards });
 }
 
-/** 화면에 놓을 순서: cols=2면 L·R 두 줄, cols=1이면 한 줄(L 먼저 R 다음이 아니라 저장 순서 그대로) */
-export function layoutCards(look, { narrow = false } = {}) {
+/** 화면 폭(px) → 실제 칸 수. 900 이상은 컴퓨터 설정, 740~899는 스마트폰·태블릿 설정, 740 미만은 1 */
+// 740: 폰 가로(아이폰 844·갤럭시 915)는 두 줄, 폴더블 펼침(약 673)·작은 폰 가로(667)는 반 폭이 310px 안팎이라
+//      할일 제목이 단어마다 꺾여 한 줄이 낫다(2026-11-29 화면 검증)
+export const MOBILE_2COL_MIN = 740;
+export const DESKTOP_MIN = 900;
+export function effectiveCols(look, width) {
+  if (width >= DESKTOP_MIN) return look.cols;
+  if (width >= MOBILE_2COL_MIN) return look.mcols;
+  return 1;
+}
+
+/** 화면에 놓을 순서: 2칸이면 L·R 두 줄, 1칸이면 한 줄(저장 순서 그대로).
+ *  cols를 주면 그 칸 수로(화면 폭에 따른 실제 칸 수), 안 주면 컴퓨터 설정. narrow=true는 1칸(하위 호환) */
+export function layoutCards(look, { narrow = false, cols } = {}) {
   const shown = look.cards.filter((c) => c.show);
-  if (narrow || look.cols === 1) return { L: shown.map((c) => c.id), R: [] };
+  const n = narrow ? 1 : (cols ?? look.cols);
+  if (n === 1) return { L: shown.map((c) => c.id), R: [] };
   return { L: shown.filter((c) => c.col === 'L').map((c) => c.id), R: shown.filter((c) => c.col === 'R').map((c) => c.id) };
 }
 

@@ -1,6 +1,6 @@
 // 오늘 화면 카드 배치(꾸미기): 순서·왼쪽/오른쪽·숨김·처음 접기.
 // 카드 DOM을 그대로 옮긴다(이벤트가 붙은 요소를 다시 그리지 않음) — today.js의 기존 동작이 그대로 산다.
-import { layoutCards } from './lookPrefs.js';
+import { layoutCards, effectiveCols, MOBILE_2COL_MIN, DESKTOP_MIN } from './lookPrefs.js';
 import { getLook } from './shell.js';
 
 export const CARD_SECTIONS = {
@@ -12,7 +12,8 @@ export const CARD_SECTIONS = {
   photo: { section: 'today-photo-section', content: 'photo-content', toggle: 'toggle-photo' },
 };
 
-const narrowQuery = () => matchMedia('(max-width: 899px)');
+// 칸 수가 바뀌는 경계(600·900px)를 넘을 때만 다시 배치 — 폰을 가로로 돌리면 여기서 잡힌다
+const breakQueries = () => [matchMedia(`(min-width: ${MOBILE_2COL_MIN}px)`), matchMedia(`(min-width: ${DESKTOP_MIN}px)`)];
 let bound = false;
 
 /** 오늘 화면을 그린 직후 한 번. firstPaint=true면 「처음 접기」도 적용 */
@@ -28,9 +29,9 @@ export function arrangeToday({ firstPaint = false } = {}) {
     board.innerHTML = '<div class="today-col" data-col="L"></div><div class="today-col" data-col="R"></div>';
     first.parentNode.insertBefore(board, first);
   }
-  const narrow = narrowQuery().matches;
-  const cols = layoutCards(look, { narrow });
-  const two = !narrow && look.cols === 2;
+  const n = effectiveCols(look, window.innerWidth);
+  const cols = layoutCards(look, { cols: n });
+  const two = n === 2;
   board.classList.toggle('is-2col', two);
   const [colL, colR] = board.querySelectorAll('.today-col');
   for (const [colEl, ids] of [[colL, cols.L], [colR, cols.R]]) {
@@ -50,7 +51,7 @@ export function arrangeToday({ firstPaint = false } = {}) {
   if (!bound) {
     bound = true;
     window.addEventListener('led-look-change', () => arrangeToday());
-    narrowQuery().addEventListener?.('change', () => arrangeToday());
+    breakQueries().forEach((q) => q.addEventListener?.('change', () => arrangeToday())); // 가로↔세로 회전 포함
   }
 }
 

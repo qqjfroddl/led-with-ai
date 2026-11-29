@@ -174,15 +174,17 @@ function renderPanelBody() {
     </section>
     <section class="look-sec">
       <h3>오늘 화면 카드</h3>
-      <div class="look-sub">컴퓨터에서 칸 수 (스마트폰은 늘 한 줄)</div>
+      <div class="look-sub">컴퓨터 칸 수</div>
       <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
+      <div class="look-sub">스마트폰·태블릿 칸 수 (폰을 가로로 돌렸을 때·태블릿 · 세로 폰은 늘 한 줄)</div>
+      <div class="look-row">${chip('mcols', '1', '한 줄', look.mcols === 1)}${chip('mcols', '2', '두 줄', look.mcols === 2)}</div>
       <ul class="look-cards">${look.cards.map((c) => `
         <li class="${c.show ? '' : 'is-off'}">
           <span class="look-card-name">${cardLabel[c.id]}</span>
           <span class="look-card-acts">
             <button type="button" data-card-act="up" data-card="${c.id}" aria-label="${cardLabel[c.id]} 위로">↑</button>
             <button type="button" data-card-act="down" data-card="${c.id}" aria-label="${cardLabel[c.id]} 아래로">↓</button>
-            ${look.cols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 왼쪽·오른쪽 바꾸기">${c.col === 'L' ? '왼쪽' : '오른쪽'}</button>` : ''}
+            ${look.cols === 2 || look.mcols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 왼쪽·오른쪽 바꾸기">${c.col === 'L' ? '왼쪽' : '오른쪽'}</button>` : ''}
             <button type="button" data-card-act="fold" data-card="${c.id}" aria-pressed="${c.folded}">${c.folded ? '접어서 시작' : '펼쳐서 시작'}</button>
             ${core.has(c.id) ? '' : `<button type="button" data-card-act="show" data-card="${c.id}" aria-pressed="${c.show}">${c.show ? '보이기' : '숨김'}</button>`}
           </span>
