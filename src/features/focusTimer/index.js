@@ -5,7 +5,7 @@ import './focusTimer.css';
 
 export {
   initFocusTimer, mountWidget, startFor, getSpent, spentBadgeHtml, playButtonHtml,
-  getDayTotal, isRunning, destroy, refreshNow, FREE,
+  getDayTotal, isRunning, destroy, refreshNow, FREE, pushAlsoOn,
 } from './timerWidget.js';
 export { createLocalStore } from './timerStore.js';
 export { formatMinutes } from './timerCore.js';

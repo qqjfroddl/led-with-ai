@@ -40,6 +40,7 @@ export const DEFAULT_LOOK = Object.freeze({
   check: 'basic',
   bigDate: false,
   cols: 2,           // 컴퓨터(폭 900px 이상) 오늘 화면 칸 수(1|2)
+  timerPlay: true,   // 할일·루틴 옆 ▶(집중 타이머 팝업) — 타이머 카드와 따로 켜고 끈다(2026-11-30 소장님 피드백)
   mcols: 2,          // 스마트폰·태블릿이 넓을 때(폰 가로 화면·태블릿, 폭 740~899px) 칸 수(1|2) — 2026-11-29 소장님 요청
                      // 폭 740px 미만(폰 세로·폴더블)은 한 칸이 너무 좁아 늘 1칸
   cards: [
@@ -68,6 +69,7 @@ export function normalizeLook(raw) {
     bigDate: raw.bigDate === true,
     cols: raw.cols === 1 ? 1 : 2,
     mcols: raw.mcols === 1 ? 1 : 2,
+    timerPlay: raw.timerPlay !== false,
     cards: [],
   };
   const known = new Set(CARDS.map((c) => c.id));

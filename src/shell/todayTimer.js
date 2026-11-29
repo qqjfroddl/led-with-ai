@@ -2,7 +2,7 @@
 // - 타이머 카드에 위젯을 붙인다
 // - 할일·루틴 줄마다 ▶(이 일로 집중)와 「⏱ 40분」 누적 배지를 붙인다(목록이 다시 그려져도 자동으로 다시 붙음)
 // - 타이머 「다 끝났어요 ✓」 → 그 할일·루틴 체크(자동 체크는 하지 않는다 — 사용자가 끝났다고 할 때만)
-import { initFocusTimer, mountWidget, spentBadgeHtml, playButtonHtml } from '../features/focusTimer/index.js';
+import { initFocusTimer, mountWidget, spentBadgeHtml, playButtonHtml, pushAlsoOn } from '../features/focusTimer/index.js';
 import { getToday } from '../utils/date.js';
 import { supabase } from '../config/supabase.js';
 import { createDbStore } from '../features/focusTimer/timerDbStore.js';
@@ -45,6 +45,34 @@ function onComplete(target) {
   if (box && !box.checked && !box.disabled) box.click(); // 기존 체크 처리(저장·취소선)를 그대로 탄다
 }
 
+/**
+ * 타이머가 끝나면 폰 알림(2026-11-30 소장님 피드백 1-e): 진행 중이면 「끝날 시각」을 적고, 그 밖(멈춤·그만·답함)은 지운다.
+ * 보내기는 서버(/api/push-tick, 1분마다)가 한다 — 화면이 꺼진 폰에도 가도록. 표가 아직 없으면 조용히 넘어간다.
+ */
+let alarmChain = Promise.resolve();
+function syncAlarm(userId, run) {
+  if (!userId) return;
+  alarmChain = alarmChain.then(() => writeAlarm(userId, run)); // 차례대로 — 빠르게 연달아 눌러도 마지막 상태가 남는다
+}
+async function writeAlarm(userId, run) {
+  try {
+    if (run && run.status === 'running' && pushAlsoOn()) {
+      const { error } = await supabase.from('focus_alarms').upsert({
+        user_id: userId,
+        due_at: new Date(run.endAt).toISOString(),
+        title: run.target?.title ? run.target.title.slice(0, 200) : null,
+        minutes: Math.max(1, Math.round(run.totalMs / 60000)),
+      }, { onConflict: 'user_id' });
+      if (error && !isNotMigrated(error)) throw error;
+    } else {
+      const { error } = await supabase.from('focus_alarms').delete().eq('user_id', userId);
+      if (error && !isNotMigrated(error)) throw error;
+    }
+  } catch (e) {
+    console.warn('[todayTimer] 폰 알림 예약 실패(타이머는 그대로 동작)', e?.message || e);
+  }
+}
+
 export function mountTodayTimer(el, { userId } = {}) {
   if (!el) return;
   if (!inited) {
@@ -57,6 +85,7 @@ export function mountTodayTimer(el, { userId } = {}) {
       getTargets: () => [...document.querySelectorAll(ITEM_SEL)].filter((el) => !el.querySelector('input[type="checkbox"]')?.checked).map(targetOf),
       onComplete,
       onSpentChange: () => decorateAll(),
+      onRunChange: (run) => syncAlarm(userId, run),
     });
   }
   mountWidget(el);

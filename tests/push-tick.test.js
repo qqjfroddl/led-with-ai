@@ -17,6 +17,8 @@ function fakeDb(tables) {
     },
     async patch(path, body) { patched.push([path, body]); },
     async del(path) { deleted.push(path); },
+    async take(path) { const t = path.split('?')[0]; const due = decodeURIComponent(path.match(/due_at=lte\.([^&]+)/)[1]);
+      const hit = (tables[t] || []).filter((r) => r.due_at <= due); tables[t] = (tables[t] || []).filter((r) => !hit.includes(r)); return hit; },
   };
 }
 
@@ -63,4 +65,30 @@ test('시험 알림: 본인만, 같은 분 두 번째는 막힘', async () => {
   const a = await tick({ now, c, db, send, onlyUser: 'u1', test: true });
   const b = await tick({ now, c, db, send, onlyUser: 'u1', test: true });
   assert.deepEqual([a.picked, b.picked, n], [1, 0, 2]);
+});
+
+test('집중 타이머 끝: 끝난 것만 한 번 보내고, 10분 넘게 지난 건 버림', async () => {
+  const t = base(); t.routine_settings = [];
+  t.focus_alarms = [
+    { user_id: 'u1', due_at: '2026-11-30T13:00:30.000Z', title: '분기 보고서', minutes: 25 },
+  ];
+  const db = fakeDb(t); const got = [];
+  const send = async (sub, payload) => { got.push(JSON.parse(payload)); };
+  const r1 = await tick({ now, c, db, send });
+  assert.deepEqual(r1, { picked: 1, sent: 2 });
+  assert.equal(got[0].title, '⏰ 「분기 보고서」 25분 끝');
+  assert.equal(db.log.length, 0); // push_log에 적지 않음
+  assert.deepEqual(await tick({ now, c, db, send }), { picked: 0, sent: 0 }); // 이미 가져감
+  const t2 = base(); t2.routine_settings = [];
+  t2.focus_alarms = [{ user_id: 'u1', due_at: '2026-11-30T12:40:00.000Z', title: null, minutes: 25 }];
+  assert.deepEqual(await tick({ now, c, db: fakeDb(t2), send }), { picked: 0, sent: 0 });
+  const t3 = base(); t3.routine_settings = [];
+  t3.focus_alarms = [{ user_id: 'u1', due_at: '2026-11-30T13:05:00.000Z', title: null, minutes: 25 }];
+  assert.deepEqual(await tick({ now, c, db: fakeDb(t3), send }), { picked: 0, sent: 0 }); // 아직 안 끝남
+});
+
+test('타이머 알림 표가 없어도 루틴 알림은 보냄', async () => {
+  const db = fakeDb(base()); db.take = async () => { throw new Error('404'); };
+  const r = await tick({ now, c, db, send: async () => {} });
+  assert.equal(r.picked, 1);
 });

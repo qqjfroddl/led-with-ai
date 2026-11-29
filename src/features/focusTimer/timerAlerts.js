@@ -1,11 +1,42 @@
 // 타이머가 끝났을 때의 신호 (2026-11-29, 장준식) — 화면이 열려 있을 때만 의미가 있다.
-// 소리: Web Audio로 짧은 비프 3번. 오디오 파일을 받지 않는다(요청 0, 용량 0).
+// 소리: Web Audio로 만든 4가지(종류·크기·한 번/반복 30초). 오디오 파일을 받지 않는다(요청 0, 용량 0).
 //   브라우저는 사용자 동작 없이 소리를 못 낸다 → 시작 버튼을 누를 때 unlockAudio()로 미리 깨워 둔다.
 // 진동: navigator.vibrate가 있을 때만 (iOS 사파리는 없다).
 // 탭 제목: 다른 탭을 보고 있어도 알 수 있게 깜빡인다. 화면으로 돌아오거나 답하면 멈춘다.
 // 시스템 알림: 권한이 이미 granted일 때만 띄운다. 권한은 여기서 묻지 않는다 — 알림 권한 요청은 3단계(알림 기능)의 몫.
 
 let ctx = null;
+
+/** 끝날 때 소리 4가지 — 파일 없이 Web Audio로 만든다(요청 0, 용량 0). 2026-11-30 소장님 피드백 1-c */
+export const SOUNDS = [
+  { id: 'beep', label: '삐삐삐' },
+  { id: 'bell', label: '맑은 종' },
+  { id: 'chime', label: '실로폰' },
+  { id: 'soft', label: '부드럽게' },
+];
+/** 반복: 누를 때까지, 최대 30초 · 2.5초 간격 (소장님 피드백 1-a) */
+export const REPEAT_MAX_MS = 30_000;
+export const REPEAT_EVERY_MS = 2_500;
+export const DEFAULT_SOUND = Object.freeze({ type: 'beep', volume: 70, repeat: false });
+
+/** 저장값을 믿지 않고 정상 모양으로. volume 0~100(0 = 소리 끔) */
+export function normalizeSound(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const v = Number(r.volume);
+  return {
+    type: SOUNDS.some((x) => x.id === r.type) ? r.type : DEFAULT_SOUND.type,
+    volume: Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : DEFAULT_SOUND.volume,
+    repeat: r.repeat === true,
+  };
+}
+
+/** 울릴 시점(초) 목록 — 한 번이면 [0], 반복이면 30초 안에서 2.5초마다 */
+export function ringOffsets(repeat) {
+  if (!repeat) return [0];
+  const out = [];
+  for (let t = 0; t < REPEAT_MAX_MS; t += REPEAT_EVERY_MS) out.push(t / 1000);
+  return out;
+}
 
 export function unlockAudio() {
   try {
@@ -16,49 +47,89 @@ export function unlockAudio() {
   } catch { /* 소리 없이 계속 */ }
 }
 
-function tones(t0) {
-  return [0, 0.28, 0.56].map((d) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.0001, t0 + d);
-    gain.gain.exponentialRampToValueAtTime(0.25, t0 + d + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.18);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t0 + d);
-    osc.stop(t0 + d + 0.2);
-    return osc;
-  });
+/** 음 하나: 주파수·파형·시작·길이·세기 */
+function note(out, nodes, { f, type = 'sine', at, len, peak, attack = 0.015 }) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  osc.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  osc.connect(g).connect(out);
+  osc.start(at);
+  osc.stop(at + len + 0.02);
+  nodes.push(osc);
 }
 
-/** 지금 비프 3번 */
-export function beep() {
-  try {
-    if (!ctx) unlockAudio();
-    if (!ctx) return false;
-    tones(ctx.currentTime + 0.02);
-    return true;
-  } catch {
-    return false;
+/** 소리 한 번(약 0.8~1.6초) */
+function voice(type, out, nodes, t0, k) {
+  if (type === 'bell') {
+    note(out, nodes, { f: 1318.5, at: t0, len: 1.6, peak: 0.28 * k, attack: 0.005 });
+    note(out, nodes, { f: 2637, at: t0, len: 0.9, peak: 0.08 * k, attack: 0.005 });
+    note(out, nodes, { f: 659.3, at: t0, len: 1.4, peak: 0.12 * k, attack: 0.005 });
+  } else if (type === 'chime') {
+    [1046.5, 1318.5, 1568].forEach((f, i) => note(out, nodes, { f, type: 'triangle', at: t0 + i * 0.16, len: 0.6, peak: 0.3 * k, attack: 0.008 }));
+  } else if (type === 'soft') {
+    note(out, nodes, { f: 659.3, at: t0, len: 0.7, peak: 0.22 * k, attack: 0.08 });
+    note(out, nodes, { f: 523.3, at: t0 + 0.35, len: 0.9, peak: 0.22 * k, attack: 0.08 });
+  } else {
+    [0, 0.28, 0.56].forEach((d) => note(out, nodes, { f: 880, at: t0 + d, len: 0.18, peak: 0.25 * k, attack: 0.02 }));
   }
 }
 
 /**
- * delayMs 뒤에 울릴 비프를 오디오 시계에 예약한다. 백그라운드 탭에서는 setTimeout이 최대 1분 늦게 깨어나지만
- * 오디오 시계는 제때 간다(데스크톱 크롬). 예약하지 못하면 null → 호출부가 끝날 때 즉시 beep()을 부른다.
- * @returns {null | (() => void) & { scheduled: true }} 취소 함수
+ * t0(오디오 시계 초)부터 설정대로 울린다. 반복이면 30초치를 한꺼번에 예약 —
+ * 백그라운드 탭에서 setTimeout은 늦어도 오디오 시계는 제때 간다. 돌려주는 함수로 언제든 멈춘다.
  */
-export function scheduleBeepIn(delayMs) {
+function ringAt(t0, sound) {
+  const s = normalizeSound(sound);
+  if (!s.volume) return null;
+  const k = (s.volume / 100) ** 1.6 * 1.6; // 귀는 로그로 듣는다 — 막대 가운데가 「보통」으로 들리게
+  const master = ctx.createGain();
+  master.gain.value = 1;
+  master.connect(ctx.destination);
+  const nodes = [];
+  for (const off of ringOffsets(s.repeat)) voice(s.type, master, nodes, t0 + off, k);
+  const last = t0 + ringOffsets(s.repeat).at(-1) + 1.8;
+  const stop = () => {
+    try { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(0, ctx.currentTime); } catch { /* 이미 끝남 */ }
+    nodes.forEach((n) => { try { n.stop(); } catch { /* 이미 끝남 */ } });
+    try { master.disconnect(); } catch { /* 이미 끊김 */ }
+  };
+  stop.isPending = () => ctx.currentTime < t0 - 0.05; // 아직 안 울렸나 (시계 건너뜀·기기 시계 변경)
+  stop.isRinging = () => ctx.currentTime < last;      // 아직 울리는 중인가 (반복)
+  return stop;
+}
+
+/** 지금 울린다. 멈춤 함수를 돌려준다(못 울리면 null) */
+export function ringNow(sound) {
+  try {
+    if (!ctx) unlockAudio();
+    if (!ctx) return null;
+    return ringAt(ctx.currentTime + 0.02, sound);
+  } catch {
+    return null;
+  }
+}
+
+/** 미리 듣기 — 반복 설정이어도 한 번만 */
+export function preview(sound) {
+  return ringNow({ ...normalizeSound(sound), repeat: false });
+}
+
+/**
+ * delayMs 뒤에 울릴 소리를 오디오 시계에 예약한다. 예약하지 못하면 null → 호출부가 끝날 때 ringNow()를 부른다.
+ * @returns {null | (() => void) & { scheduled: true, isPending: () => boolean, isRinging: () => boolean }}
+ */
+export function scheduleRingIn(delayMs, sound) {
   try {
     unlockAudio();
     if (!ctx || ctx.state !== 'running') return null;
-    const t0 = ctx.currentTime + Math.max(0, delayMs) / 1000;
-    const nodes = tones(t0);
-    const cancel = () => nodes.forEach((n) => { try { n.stop(); n.disconnect(); } catch { /* 이미 끝남 */ } });
-    cancel.scheduled = true;
-    cancel.isPending = () => ctx.currentTime < t0 - 0.05; // 아직 안 울렸나 (시계 건너뜀·기기 시계 변경)
-    return cancel;
+    const stop = ringAt(ctx.currentTime + Math.max(0, delayMs) / 1000, sound);
+    if (!stop) return null;
+    stop.scheduled = true;
+    return stop;
   } catch {
     return null;
   }

@@ -47,6 +47,12 @@ function rest(c) {
       const r = await fetch(`${c.url}/rest/v1/${path}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(`PATCH ${path.split('?')[0]} ${r.status}`);
     },
+    /** 지우면서 지운 줄을 돌려받는다 — 동시에 두 번 불려도 한쪽만 가져간다 */
+    async take(path) {
+      const r = await fetch(`${c.url}/rest/v1/${path}`, { method: 'DELETE', headers: { ...headers, prefer: 'return=representation' } });
+      if (!r.ok) throw new Error(`DELETE ${path.split('?')[0]} ${r.status}`);
+      return r.json();
+    },
     async del(path) {
       const r = await fetch(`${c.url}/rest/v1/${path}`, { method: 'DELETE', headers });
       if (!r.ok) throw new Error(`DELETE ${path.split('?')[0]} ${r.status}`);
@@ -56,13 +62,20 @@ function rest(c) {
 
 const inList = (ids) => `(${[...new Set(ids)].map((x) => `"${x}"`).join(',')})`;
 
+/** 집중 타이머 끝 — 늦게 깨어나도 10분 넘게 지난 알림은 보내지 않는다(이미 의미 없음) */
+const TIMER_STALE_MS = 10 * 60 * 1000;
+
 export async function tick({ now = new Date(), c = config(), db = rest(c), send = webpush.sendNotification.bind(webpush), onlyUser = null, test = false } = {}) {
-  // 대상 후보: 알림 켠 루틴 설정 + 하루 고정 알림을 둔 사람
-  const [settings, prefs] = test ? [[], []] : await Promise.all([
+  // 대상 후보: 알림 켠 루틴 설정 + 하루 고정 알림을 둔 사람 + 끝난 집중 타이머
+  const [settings, prefs, alarms] = test ? [[], [], []] : await Promise.all([
     db.get('routine_settings?remind=eq.true&select=user_id,slot,title,time_of_day'),
     db.get('notification_prefs?select=user_id,morning_time,evening_time&or=(morning_time.not.is.null,evening_time.not.is.null)'),
+    db.take(`focus_alarms?due_at=lte.${encodeURIComponent(now.toISOString())}&select=user_id,due_at,title,minutes`).catch((e) => {
+      console.warn('[push-tick] 타이머 알림 읽기 실패', e.message); return []; // 테이블이 아직 없어도 다른 알림은 보낸다
+    }),
   ]);
-  const users = [...new Set([...settings.map((s) => s.user_id), ...prefs.map((p) => p.user_id)])];
+  const freshAlarms = alarms.filter((a) => now - new Date(a.due_at) <= TIMER_STALE_MS);
+  const users = [...new Set([...settings.map((s) => s.user_id), ...prefs.map((p) => p.user_id), ...freshAlarms.map((a) => a.user_id)])];
   if (onlyUser) users.splice(0, users.length, onlyUser);
   if (!users.length) return { picked: 0, sent: 0 };
 
@@ -91,7 +104,11 @@ export async function tick({ now = new Date(), c = config(), db = rest(c), send 
       db.get(`daily_reflections?user_id=in.${inList(targets)}&date=in.(${days.join(',')})&select=user_id,date`),
     ]);
     const tSet = new Set(targets);
-    plan = planReminders({
+    plan = [...freshAlarms.filter((a) => tSet.has(a.user_id)).map((a) => ({
+      user_id: a.user_id, kind: 'timer', ref: a.due_at, day: clockIn(now, tz.get(a.user_id)).date, once: true,
+      title: a.title ? `⏰ 「${a.title}」 ${a.minutes ? `${a.minutes}분 ` : ''}끝` : `⏰ 집중 ${a.minutes ? `${a.minutes}분 ` : ''}끝`,
+      body: a.title ? '다 끝났으면 체크해 주세요.' : '잠깐 쉬고 다음 일로 넘어가세요.', url: '/#/today',
+    })), ...planReminders({
       now,
       settings: settings.filter((s) => tSet.has(s.user_id)),
       prefs: prefs.filter((p) => tSet.has(p.user_id)),
@@ -99,14 +116,16 @@ export async function tick({ now = new Date(), c = config(), db = rest(c), send 
       routinesOf: (u) => routines.filter((r) => r.user_id === u),
       isChecked: (u, rid, d) => logs.some((l) => l.user_id === u && l.routine_id === rid && l.date === d),
       hasReflection: (u, d) => refl.some((r) => r.user_id === u && r.date === d),
-    });
+    })];
   }
   if (!plan.length) return { picked: 0, sent: 0 };
 
-  // 먼저 기록 — 이미 보낸(동시에 다른 호출이 보낸) 알림은 여기서 걸러진다
-  const fresh = await db.insertNew('push_log', plan.map(({ user_id, kind, ref, day }) => ({ user_id, kind, ref, day })), 'user_id,kind,ref,day');
+  // 먼저 기록 — 이미 보낸(동시에 다른 호출이 보낸) 알림은 여기서 걸러진다.
+  // 타이머 알림(once)은 focus_alarms에서 지우며 가져왔으므로 이미 한 번뿐 — push_log에 적지 않는다
+  const logged = plan.filter((p) => !p.once);
+  const fresh = await db.insertNew('push_log', logged.map(({ user_id, kind, ref, day }) => ({ user_id, kind, ref, day })), 'user_id,kind,ref,day');
   const freshKey = new Set(fresh.map((r) => `${r.user_id}|${r.kind}|${r.ref}|${r.day}`));
-  const toSend = plan.filter((p) => freshKey.has(`${p.user_id}|${p.kind}|${p.ref}|${p.day}`));
+  const toSend = plan.filter((p) => p.once || freshKey.has(`${p.user_id}|${p.kind}|${p.ref}|${p.day}`));
 
   webpush.setVapidDetails(c.vapidSubject, c.vapidPublic, c.vapidPrivate);
   let sent = 0;

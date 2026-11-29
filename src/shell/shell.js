@@ -22,8 +22,8 @@ export function applyLook(next = look) {
   root.dataset.mmenu = look.mmenu;
   root.dataset.check = look.check;
   root.dataset.bigdate = look.bigDate ? '1' : '0';
-  // 타이머 카드를 끄면 루틴·할일 옆 ▶·누적 시간도 함께 감춘다(CSS)
-  root.dataset.timer = look.cards.find((c) => c.id === 'timer')?.show ? 'on' : 'off';
+  // 할일·루틴 옆 ▶·누적 시간은 타이머 카드와 따로 켜고 끈다(CSS) — ▶는 팝업으로 혼자 동작한다
+  root.dataset.timer = look.timerPlay ? 'on' : 'off';
   const vars = accentVars(look, isDarkActive(readSavedTheme()));
   for (const k of ['--t-accent', '--t-accent-soft', '--t-accent-line', '--t-on-accent']) {
     if (vars) root.style.setProperty(k, vars[k]); else root.style.removeProperty(k);
@@ -146,7 +146,10 @@ function renderPanelBody() {
         const on = !!look.cards.find((c) => c.id === w.id)?.show;
         return `<button type="button" class="look-toggle${on ? ' is-on' : ''}" role="switch" aria-checked="${on}" data-card-act="show" data-card="${w.id}">
           <span>${w.label}</span><span class="look-switch" aria-hidden="true"></span><small>${on ? '켜짐' : '꺼짐'}</small></button>`;
-      }).join('')}</div>
+      }).join('')}
+        <button type="button" class="look-toggle${look.timerPlay ? ' is-on' : ''}" role="switch" aria-checked="${look.timerPlay}" data-look-set="timerPlay" data-value="${!look.timerPlay}">
+          <span>할일·루틴 옆 ▶ <em>누르면 집중 타이머</em></span><span class="look-switch" aria-hidden="true"></span><small>${look.timerPlay ? '켜짐' : '꺼짐'}</small></button>
+      </div>
       <div class="look-sub">컴퓨터 칸 수</div>
       <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
       <div class="look-sub">스마트폰·태블릿 칸 수 (폰을 가로로 돌렸을 때·태블릿 · 세로 폰은 늘 한 줄)</div>

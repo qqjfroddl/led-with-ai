@@ -96,3 +96,11 @@ test('moveCard: 꺼 둔 카드는 건너뛴다', () => {
   m = moveCard(m, 'refl', -1);
   assert.deepEqual(layoutCards(m).L, ['refl', 'routine']);
 });
+
+test('timerPlay: 기본 켬, false만 끔 — 타이머 카드와 따로', () => {
+  assert.equal(normalizeLook(null).timerPlay, true);
+  assert.equal(normalizeLook({ timerPlay: false }).timerPlay, false);
+  assert.equal(normalizeLook({ timerPlay: 'x' }).timerPlay, true);
+  const l = setCard(normalizeLook(null), 'timer', { show: false });
+  assert.equal(l.timerPlay, true);
+});

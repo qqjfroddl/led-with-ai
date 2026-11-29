@@ -12,7 +12,9 @@ import {
   formatClock, formatMinutes, dateInZone,
 } from './timerCore.js';
 import { createLocalStore } from './timerStore.js';
-import { unlockAudio, beep, scheduleBeepIn, vibrate, blinkTitle, stopBlink, notifyIfGranted } from './timerAlerts.js';
+import {
+  unlockAudio, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted,
+} from './timerAlerts.js';
 import { confirmDialog } from '../../utils/confirm.js';
 import { toast } from '../../utils/toast.js';
 
@@ -47,6 +49,7 @@ export function esc(v) {
  * @param {()=>string} [o.getToday]   'YYYY-MM-DD' (기본: Asia/Seoul 오늘)
  * @param {()=>Array<{kind,id,title}>} [o.getTargets]  고르기 화면의 할일·루틴 목록 (없으면 「그냥 집중」만)
  * @param {()=>number} [o.now]        시계 주입 (테스트·시연용, 기본 Date.now)
+ * @param {(run|null)=>void} [o.onRunChange]  사용자가 시작·멈춤·연장·그만·답할 때(끝나는 순간은 제외) — 폰 알림 예약에 쓴다
  */
 export function initFocusTimer(o = {}) {
   if (S) destroy();
@@ -57,6 +60,7 @@ export function initFocusTimer(o = {}) {
     now,
     onComplete: o.onComplete || (() => {}),
     onSpentChange: o.onSpentChange || (() => {}),
+    onRunChange: o.onRunChange || (() => {}),
     getToday: o.getToday || (() => dateInZone(now(), 'Asia/Seoul')),
     getTargets: o.getTargets || (() => []),
     run: null,
@@ -65,11 +69,15 @@ export function initFocusTimer(o = {}) {
     floatEl: null,
     tickHandle: null,
     cancelBeep: null,
+    ring: null,        // 지금 울리는 소리(반복이면 30초) 멈춤 함수
+    soundOpen: false,  // 소리 설정 창
+    popEl: null,       // ▶ 시간 고르기 팝업
     listeners: [],
   };
   try { store.prune?.(S.getToday()); } catch { /* 정리 실패는 기능에 영향 없음 */ }
 
   on(document, 'click', onDocClick);
+  on(document, 'keydown', (e) => { if (e.key === 'Escape' && S?.popEl) closePop(); });
   on(document, 'visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
   on(window, 'pageshow', () => tick()); // 뒤로가기 캐시(bfcache)에서 돌아왔을 때
   on(window, 'storage', onStorage);
@@ -105,10 +113,10 @@ export function mountWidget(el) {
 }
 
 /**
- * 할일·루틴 옆 ▶에서 시작. minutes를 안 주면 위젯의 고르기 화면으로 데려간다.
+ * 할일·루틴 옆 ▶에서 시작. minutes를 안 주면 그 자리(anchor 근처)에 시간 고르기 팝업을 띄운다.
  * @returns {Promise<boolean>} 시작(또는 고르기 화면 열기)했으면 true, 사용자가 취소했으면 false
  */
-export async function startFor(target, minutes) {
+export async function startFor(target, minutes, { anchor } = {}) {
   assertInit();
   const t = normalizeTarget(target);
   const min = minutes === undefined || minutes === null ? null : clampMinutes(minutes);
@@ -124,14 +132,9 @@ export async function startFor(target, minutes) {
   }
   if (S.run?.status === 'done') dismissDone();
 
-  if (min === null && hasVisibleHost()) {
-    setPickTarget(t);
-    rerenderAll();
-    revealWidget({ focus: '.ft-start' });
-    return true;
-  }
-  if (min === null) setPickTarget(t); // 위젯이 없으면 마지막으로 고른 분으로 바로 시작
-  begin(t, min ?? S.pick.minutes);
+  // 시간을 안 주면 그 자리에 시간 고르기 팝업(2026-11-30 소장님 피드백 2 — 타이머 카드를 찾아가지 않게)
+  if (min === null) { setPickTarget(t); openPop(t, anchor); return true; }
+  begin(t, min);
   return true;
 }
 
@@ -175,6 +178,8 @@ export function destroy() {
   stopBlink();
   for (const w of [...S.widgets]) unmountWidget(w);
   S.floatEl?.remove();
+  stopRing();
+  closePop();
   for (const [t, ev, fn] of S.listeners) t.removeEventListener(ev, fn);
   S = null;
 }
@@ -189,19 +194,28 @@ export function refreshNow() {
 function begin(target, minutes) {
   unlockAudio(); // 사용자 동작(클릭) 안에서 깨워 둬야 끝날 때 소리가 난다
   stopBlink();
+  stopRing();
+  closePop();
   const run = startRun({ target, minutes, now: S.now(), date: S.getToday() });
   S.pick.minutes = minutes;
   S.store.setPref?.('lastMinutes', minutes);
-  setRun(run);
+  setRun(run, { user: true });
   toast(`${target ? `「${target.title}」 ` : '집중 '}${minutes}분 타이머를 시작했습니다`, 'info');
 }
 
-function setRun(run) {
+function setRun(run, { user = false } = {}) {
   S.run = run;
   if (run) S.store.saveRunning(run); else S.store.clearRunning();
   scheduleBeep();
   tick();
   rerenderAll();
+  if (user) { try { S.onRunChange(run); } catch (e) { console.error('[focusTimer] onRunChange 오류', e); } }
+}
+
+function stopRing() {
+  if (!S?.ring) return;
+  try { S.ring(); } catch { /* 이미 멈춤 */ }
+  S.ring = null;
 }
 
 /** 끝까지 했다 (live=화면이 열린 채로 끝남 → 소리·진동·제목) */
@@ -220,6 +234,7 @@ function finish({ live }) {
   // 오디오 시계에 예약해 둔 비프는 보통 제때 이미 울렸다. 아직 안 울렸으면(시계 건너뜀) 취소하고 지금 울린다
   let beepScheduled = !!S.cancelBeep?.scheduled;
   if (beepScheduled && S.cancelBeep.isPending?.()) { S.cancelBeep(); beepScheduled = false; }
+  if (beepScheduled) S.ring = S.cancelBeep; // 이미 울리는 중(반복이면 30초) — 답하면 멈춘다
   S.cancelBeep = null;
   rerenderAll();
   flashBadge(run.target);
@@ -234,7 +249,8 @@ function stop({ quiet }) {
   const cur = S.store.loadRunning();
   if (!cur || cur.id === run.id) credit(run.target, run.date, minutes); // 다른 탭이 이미 바꿨으면 쌓지 않는다
   if (run.target) setPickTarget(run.target);
-  setRun(null);
+  stopRing();
+  setRun(null, { user: true });
   if (!quiet) {
     const who = run.target ? `「${run.target.title}」에 ` : '';
     toast(minutes ? `그만했습니다 · ${who}${minutes}분 쌓였습니다` : '그만했습니다 · 1분이 안 돼 쌓지 않았습니다', 'info');
@@ -244,8 +260,8 @@ function stop({ quiet }) {
 function togglePause() {
   const run = S.run;
   if (!run) return;
-  if (run.status === 'running') setRun(pauseRun(run, S.now()));
-  else if (run.status === 'paused') { unlockAudio(); setRun(resumeRun(run, S.now())); }
+  if (run.status === 'running') setRun(pauseRun(run, S.now()), { user: true });
+  else if (run.status === 'paused') { unlockAudio(); setRun(resumeRun(run, S.now()), { user: true }); }
 }
 
 function extend(minutes) {
@@ -253,7 +269,8 @@ function extend(minutes) {
   if (!done || done.status !== 'done') return;
   unlockAudio();
   stopBlink();
-  setRun(extendRun(done, minutes, S.now(), S.getToday()));
+  stopRing();
+  setRun(extendRun(done, minutes, S.now(), S.getToday()), { user: true });
   toast(`${minutes}분 더 합니다`, 'info');
 }
 
@@ -267,8 +284,9 @@ function completeDone() {
 
 function dismissDone() {
   stopBlink();
+  stopRing();
   if (S.run?.status === 'done' && S.run.target) setPickTarget(S.run.target);
-  setRun(null);
+  setRun(null, { user: true });
 }
 
 function credit(target, date, minutes) {
@@ -326,17 +344,40 @@ function scheduleBeep() {
   const run = S.run;
   if (!run || run.status !== 'running' || !soundOn()) return;
   const delay = remainingMs(run, S.now());
-  S.cancelBeep = scheduleBeepIn(delay);
+  S.cancelBeep = scheduleRingIn(delay, getSound());
+}
+
+/** 소리 설정(종류·크기·한 번/반복). 예전 「소리 끔」(sound=false)은 크기 0으로 읽는다 */
+function getSound() {
+  const saved = S.store.getPref?.('soundCfg');
+  if (!saved && S.store.getPref?.('sound') === false) return normalizeSound({ volume: 0 });
+  return normalizeSound(saved);
+}
+
+function setSound(patch) {
+  const next = normalizeSound({ ...getSound(), ...patch });
+  S.store.setPref?.('soundCfg', next);
+  S.store.setPref?.('sound', next.volume > 0);
+  scheduleBeep(); // 진행 중이면 새 설정으로 다시 예약
+  return next;
 }
 
 function soundOn() {
-  return S.store.getPref?.('sound') !== false;
+  return getSound().volume > 0;
+}
+
+/** 폰 알림도 보낼까 (기본 켬 — 폰 알림을 켠 기기에만 간다) */
+export function pushAlsoOn() {
+  return S?.store.getPref?.('pushAlso') !== false;
 }
 
 function signalDone(done, { beepScheduled }) {
   const label = done.target ? `「${done.target.title}」 ${done.minutes}분 끝` : `집중 ${done.minutes}분 끝`;
   // 예약 비프가 없었을 때만 지금 울린다 (예약이 있었으면 이미 제때 울렸다)
-  if (soundOn() && !beepScheduled) beep();
+  if (soundOn() && !beepScheduled) S.ring = ringNow(getSound());
+  if (isRinging()) rerenderAll(); // 「소리 멈추기」 버튼을 보이게
+  // 반복은 최대 30초 — 끝나면 「소리 멈추기」 버튼을 거둔다
+  if (getSound().repeat) setTimeout(() => { if (S && S.run?.status === 'done') rerenderAll(); }, REPEAT_MAX_MS + 1500);
   vibrate();
   blinkTitle(`⏰ ${label}`);
   notifyIfGranted(label, done.target ? '다 끝났으면 체크해 주세요.' : '잠깐 쉬고 다음 일로 넘어가세요.');
@@ -419,6 +460,7 @@ function doneHtml() {
       <div class="ft-done-msg">${d.target ? `「${esc(d.target.title)}」<br>${d.minutes}분 했습니다` : `집중 ${d.minutes}분 했습니다`}</div>
       <div class="ft-sum">${d.target ? `이 일에 오늘 모두 <b>${formatMinutes(spent)}</b>` : '잠깐 쉬고 다음 일로 넘어가세요'}</div>
       ${d.target ? '<div class="ft-q">다 끝났나요?</div>' : ''}
+      ${isRinging() ? `<button type="button" class="ft-btn ft-mute" data-ft-act="mute">${ICON.soundOff}<span>소리 멈추기</span></button>` : ''}
       <div class="ft-row ft-wrap">
         ${d.target ? `<button type="button" class="ft-btn ft-primary" data-ft-act="complete">다 끝났어요 ${ICON.check}</button>` : ''}
         ${EXTEND_OPTIONS.map((m) => `<button type="button" class="ft-btn" data-ft-act="more" data-min="${m}">${m}분 더</button>`).join('')}
@@ -437,8 +479,31 @@ function footHtml() {
   const on = soundOn();
   return `<div class="ft-foot">
       <span>오늘 집중한 시간</span><b data-ft-live="total">${formatMinutes(getDayTotal())}</b>
-      <button type="button" class="ft-icon" data-ft-act="sound" aria-pressed="${!on}" aria-label="${on ? '끝날 때 소리 끄기' : '끝날 때 소리 켜기'}" title="${on ? '소리 켜짐' : '소리 꺼짐'}">${on ? ICON.soundOn : ICON.soundOff}</button>
+      <button type="button" class="ft-icon" data-ft-act="sound" aria-expanded="${S.soundOpen}" aria-label="끝날 때 소리 설정" title="${on ? '소리 설정' : '소리 꺼짐 · 설정'}">${on ? ICON.soundOn : ICON.soundOff}</button>
+    </div>${S.soundOpen ? soundHtml() : ''}`;
+}
+
+/** 🔊 소리 설정 창: 종류(누르면 미리 듣기)·크기·한 번/반복·폰 알림 (2026-11-30 소장님 피드백 1) */
+function soundHtml() {
+  const s = getSound();
+  const push = pushAlsoOn();
+  return `<div class="ft-sound" role="group" aria-label="끝날 때 소리">
+      <div class="ft-label">소리 <span>누르면 들어볼 수 있어요</span></div>
+      <div class="ft-presets">${SOUNDS.map((x) => `<button type="button" class="ft-chip" data-ft-act="stype" data-v="${x.id}" aria-pressed="${s.type === x.id}">${x.label}</button>`).join('')}</div>
+      <label class="ft-label" for="ft-vol">크기 <span data-ft-live="vol">${s.volume ? `${s.volume}` : '끔'}</span></label>
+      <input id="ft-vol" class="ft-range" type="range" min="0" max="100" step="5" value="${s.volume}" data-ft-act="svol" aria-valuetext="${s.volume ? `${s.volume}` : '소리 끔'}">
+      <div class="ft-label">끝날 때</div>
+      <div class="ft-presets">
+        <button type="button" class="ft-chip" data-ft-act="srep" data-v="0" aria-pressed="${!s.repeat}">한 번만</button>
+        <button type="button" class="ft-chip" data-ft-act="srep" data-v="1" aria-pressed="${s.repeat}">누를 때까지 반복 (최대 30초)</button>
+      </div>
+      <button type="button" class="ft-check" role="switch" aria-checked="${push}" data-ft-act="spush"><span class="ft-switch" aria-hidden="true"></span>폰 알림도 보내기 <small>꾸미기 › 폰 알림을 켠 기기로</small></button>
+      <button type="button" class="ft-btn ft-ghost ft-sm" data-ft-act="sclose">닫기</button>
     </div>`;
+}
+
+function isRinging() {
+  return !!S?.ring?.isRinging?.();
 }
 
 function pct(r) {
@@ -485,6 +550,7 @@ function paintFloat(force) {
       ? `<button type="button" class="ft-f-main" data-ft-act="reveal"><span class="ft-f-clock is-done">끝</span><span class="ft-f-name">${title} ${r.minutes}분 · ${r.target ? '다 끝났나요?' : '수고했어요'}</span></button>
          ${r.target ? `<button type="button" class="ft-btn ft-primary ft-sm" data-ft-act="complete" aria-label="다 끝났어요">${ICON.check}</button>` : ''}
          <button type="button" class="ft-btn ft-sm" data-ft-act="more" data-min="${EXTEND_OPTIONS[0]}">${EXTEND_OPTIONS[0]}분 더</button>
+         ${isRinging() ? `<button type="button" class="ft-icon" data-ft-act="mute" aria-label="소리 멈추기" title="소리 멈추기">${ICON.soundOff}</button>` : ''}
          <button type="button" class="ft-icon" data-ft-act="close" aria-label="닫기">${ICON.close}</button>`
       : `<button type="button" class="ft-f-main" data-ft-act="reveal" aria-label="타이머 위젯으로 가기"><span class="ft-f-clock${mode === 'paused' ? ' is-paused' : ''}" data-ft-live="fclock">${formatClock(remainingMs(r, S.now()))}</span><span class="ft-f-name">${mode === 'paused' ? '멈춤 · ' : ''}${title}</span></button>
          <button type="button" class="ft-btn ft-sm" data-ft-act="stop">그만</button>`;
@@ -543,15 +609,30 @@ function onWidgetClick(e) {
   else if (act === 'more') extend(Number(b.dataset.min));
   else if (act === 'complete') completeDone();
   else if (act === 'close') dismissDone();
-  else if (act === 'sound') {
-    S.store.setPref?.('sound', !soundOn());
-    if (soundOn()) unlockAudio();
-    scheduleBeep();
-    rerenderAll();
-  } else if (act === 'reveal') revealWidget();
+  else if (act === 'sound') { S.soundOpen = !S.soundOpen; unlockAudio(); rerenderAll(); refocus(b, '[data-ft-act="sound"]'); }
+  else if (act === 'sclose') { S.soundOpen = false; rerenderAll(); refocus(b, '[data-ft-act="sound"]'); }
+  else if (act === 'stype') {
+    const next = setSound({ type: b.dataset.v, volume: getSound().volume || 70 });
+    stopRing(); S.ring = preview(next);
+    rerenderAll(); refocus(b, `[data-ft-act="stype"][data-v="${b.dataset.v}"]`);
+  } else if (act === 'srep') { setSound({ repeat: b.dataset.v === '1' }); rerenderAll(); refocus(b, `[data-ft-act="srep"][data-v="${b.dataset.v}"]`); }
+  else if (act === 'spush') {
+    S.store.setPref?.('pushAlso', !pushAlsoOn());
+    try { S.onRunChange(S.run && S.run.status === 'running' ? S.run : null); } catch { /* 알림 예약 실패는 타이머와 무관 */ }
+    rerenderAll(); refocus(b, '[data-ft-act="spush"]');
+  } else if (act === 'mute') { stopRing(); rerenderAll(); }
+  else if (act === 'reveal') revealWidget();
 }
 
 function onWidgetInput(e) {
+  const vol = e.target.closest?.('[data-ft-act="svol"]');
+  if (vol) {
+    const v = setSound({ volume: Number(vol.value) }).volume;
+    vol.setAttribute('aria-valuetext', v ? String(v) : '소리 끔');
+    const lab = vol.closest('.ft-sound')?.querySelector('[data-ft-live="vol"]');
+    if (lab) lab.textContent = v ? String(v) : '끔';
+    return;
+  }
   const input = e.target.closest('[data-ft-act="custom"]');
   if (!input) return;
   const host = input.closest('.ft-host');
@@ -569,8 +650,19 @@ function onWidgetInput(e) {
 }
 
 function onWidgetChange(e) {
+  if (e.target.closest?.('[data-ft-act="svol"]')) { // 손을 떼면 그 크기로 한 번 들려준다
+    stopRing(); S.ring = preview(getSound());
+    rerenderAll(); refocus(e.target, '[data-ft-act="svol"]');
+    return;
+  }
   const sel = e.target.closest('[data-ft-act="target"]');
   if (sel) S.pick.targetKey = sel.value;
+}
+
+/** 다시 그린 뒤 같은 역할 컨트롤로 포커스를 돌려준다 */
+function refocus(from, sel) {
+  const host = from.closest?.('.ft-host') || document;
+  host.querySelector(sel)?.focus({ preventScroll: true });
 }
 
 function onWidgetKey(e) {
@@ -586,7 +678,91 @@ function onDocClick(e) {
   e.preventDefault();
   e.stopPropagation(); // ▶가 할일 행(체크·편집) 클릭으로 번지지 않게
   const t = { kind: b.dataset.ftKind, id: b.dataset.ftId, title: b.dataset.ftTitle };
-  startFor(t, b.dataset.ftMin ? Number(b.dataset.ftMin) : undefined).catch((err) => console.error('[focusTimer] 시작 실패', err));
+  startFor(t, b.dataset.ftMin ? Number(b.dataset.ftMin) : undefined, { anchor: b }).catch((err) => console.error('[focusTimer] 시작 실패', err));
+}
+
+// ───────────────────────── ▶ 시간 고르기 팝업 ─────────────────────────
+// ▶ 바로 옆에 뜬다(폰은 아래에서 올라오는 시트). 시작하면 닫히고, 화면 구석 미니 타이머가 이어받는다.
+
+function openPop(target, anchor) {
+  closePop();
+  const el = document.createElement('div');
+  el.className = 'ft-pop-wrap';
+  const p = S.pick;
+  const customActive = !PRESETS.includes(p.minutes);
+  el.innerHTML = `<div class="ft-pop ft-host" role="dialog" aria-modal="false" aria-label="집중 타이머 시작">
+      <div class="ft-pop-head"><span class="ft-pop-k">집중 타이머</span><button type="button" class="ft-icon" data-pop="close" aria-label="닫기">${ICON.close}</button></div>
+      <div class="ft-pop-title">${target ? `「${esc(target.title)}」` : '그냥 집중'}</div>
+      <div class="ft-presets" role="group" aria-label="얼마나">
+        ${PRESETS.map((m) => `<button type="button" class="ft-chip" data-ft-act="preset" data-min="${m}" aria-pressed="${p.minutes === m && !customActive}">${m}분</button>`).join('')}
+        <label class="ft-custom${customActive ? ' is-on' : ''}"><input type="number" inputmode="numeric" min="${MIN_MINUTES}" max="${MAX_MINUTES}" step="1" data-ft-act="custom" value="${customActive ? p.minutes : ''}" placeholder="직접" aria-label="직접 입력(${MIN_MINUTES}~${MAX_MINUTES}분)"><span>분</span></label>
+      </div>
+      <p class="ft-error" role="alert" hidden>${MIN_MINUTES}~${MAX_MINUTES}분 사이 숫자로 적어 주세요</p>
+      <button type="button" class="ft-btn ft-primary ft-start" data-pop="start">${ICON.play}<span>${p.minutes}분 시작</span></button>
+    </div>`;
+  document.body.appendChild(el);
+  S.popEl = el;
+  S.popTarget = target;
+  const pop = el.firstElementChild;
+  // ▶가 그사이 다시 그려졌으면(확인창·누적 갱신) 같은 일의 새 ▶를 기준으로
+  const at = anchor?.isConnected ? anchor
+    : (target && document.querySelector(`[data-ft-start][data-ft-key="${CSS.escape(targetKey(target))}"]`));
+  placePop(pop, at);
+  pop.addEventListener('click', onPopClick);
+  pop.addEventListener('input', onWidgetInput); // 직접 입력: 칩·시작 글자 갱신은 위젯과 같은 처리
+  pop.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.closest('[data-ft-act="custom"]')) { e.preventDefault(); pop.querySelector('[data-pop="start"]').click(); }
+  });
+  // 팝업 밖을 누르면 닫는다(이번 클릭이 끝난 뒤부터)
+  setTimeout(() => { if (S?.popEl === el) S.popOutside = (e) => { if (!el.contains(e.target)) closePop(); }; document.addEventListener('pointerdown', S.popOutside, true); }, 0);
+  pop.querySelector('[data-pop="start"]').focus({ preventScroll: true });
+}
+
+function placePop(pop, anchor) {
+  if (matchMedia('(max-width: 600px)').matches || !anchor?.getBoundingClientRect) { pop.classList.add('is-sheet'); return; }
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth || 300; const h = pop.offsetHeight || 200;
+  const gap = 8;
+  let left = Math.min(Math.max(gap, r.right - w), window.innerWidth - w - gap);
+  let top = r.bottom + gap;
+  if (top + h > window.innerHeight - gap) top = Math.max(gap, r.top - h - gap); // 아래가 좁으면 위로
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function onPopClick(e) {
+  const b = e.target.closest('[data-pop],[data-ft-act]');
+  if (!b) return;
+  if (b.dataset.pop === 'close') { closePop(); return; }
+  if (b.dataset.ftAct === 'preset') {
+    S.pick.minutes = Number(b.dataset.min); S.pick.custom = '';
+    const pop = S.popEl.firstElementChild;
+    pop.querySelectorAll('[data-ft-act="preset"]').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+    const input = pop.querySelector('[data-ft-act="custom"]'); input.value = ''; input.closest('.ft-custom').classList.remove('is-on');
+    pop.querySelector('.ft-start span').textContent = `${S.pick.minutes}분 시작`;
+    showError(pop, false);
+    return;
+  }
+  if (b.dataset.pop === 'start') {
+    const pop = S.popEl.firstElementChild;
+    const input = pop.querySelector('[data-ft-act="custom"]');
+    if (input.value.trim() !== '') {
+      const m = clampMinutes(input.value);
+      if (m === null) { showError(pop, true); input.focus(); return; }
+      S.pick.minutes = m;
+    }
+    const t = S.popTarget;
+    closePop();
+    begin(t, S.pick.minutes);
+  }
+}
+
+function closePop() {
+  if (!S?.popEl) return;
+  if (S.popOutside) document.removeEventListener('pointerdown', S.popOutside, true);
+  S.popOutside = null;
+  S.popEl.remove();
+  S.popEl = null;
 }
 
 function showError(host, on) {
