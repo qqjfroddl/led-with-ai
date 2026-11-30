@@ -6,6 +6,7 @@ initShell(); // 꾸미기 설정(메뉴 위치·포인트 색·체크 모양) �
 import { getSupabase } from './config/supabase.js';
 import { getCurrentProfile, invalidateProfileCache, signInWithGoogle, signOut } from './utils/auth.js';
 import { router } from './router.js';
+import { initLiveRefresh } from './shell/liveRefresh.js';
 
 // 전역 상태
 let currentUser = null;
@@ -98,6 +99,13 @@ async function init() {
     router.init();
     console.log('Main: Handling route...');
     await router.handleRoute();
+    // 다른 기기에서 바꾼 체크·할일을 이 화면에도 — 오늘 화면을 손대지 않을 때만 다시 그린다 (2026-11-30)
+    initLiveRefresh({ refresh: async () => {
+      const y = window.scrollY;
+      router.lastRenderedState = null; // 같은 화면이어도 다시 그리게
+      await router.handleRoute();
+      window.scrollTo(0, y);
+    } });
     
     // 전역 함수 등록
     window.signInWithGoogle = signInWithGoogle;
