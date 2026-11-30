@@ -288,6 +288,7 @@ export async function renderToday() {
             <i class="w-20px h-20px" data-lucide="chevron-down"></i>
           </button>
         </div>
+        <div id="quote-sets-host" class="quote-sets-host"></div>
       </div>
       <div id="quote-content"></div>
     </div>
@@ -423,7 +424,7 @@ export async function renderToday() {
       
       arrangeToday(); // 꾸미기: 카드 순서·좌우·숨김 (인생관리 2.0)
       mountPhoto(document.getElementById('photo-content'));
-      mountQuote(document.getElementById('quote-content'), { userId: profile.id, getToday: () => getToday(timezone) });
+      mountQuote(document.getElementById('quote-content'), { userId: profile.id, getToday: () => getToday(timezone), chipsHost: document.getElementById('quote-sets-host') });
       mountTodayTimer(document.getElementById('timer-content'), { userId: profile.id });
       mountRoutineExtras(profile.id); // 루틴 영역·시각 표시, 성찰 연결 (2단계 — 테이블 없으면 조용히 건너뜀)
       // 루틴·할일·성찰은 서로 다른 영역에 그리므로 동시에 불러온다 (2026-09-13 P0-3: 직렬 대기 제거)

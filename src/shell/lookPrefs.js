@@ -42,7 +42,9 @@ export const DEFAULT_LOOK = Object.freeze({
   check: 'basic',
   bigDate: false,
   cols: 2,           // 컴퓨터(폭 900px 이상) 오늘 화면 칸 수(1|2)
-  timerPlay: true,   // 할일·루틴 옆 ▶(집중 타이머 팝업) — 타이머 카드와 따로 켜고 끈다(2026-11-30 소장님 피드백)
+  timerPlay: true,
+  sideW: 216,        // 사이드바 폭(px, 160~320) — 경계를 끌어서 조절
+  sideMin: false,    // 사이드바 접기(아이콘만)   // 할일·루틴 옆 ▶(집중 타이머 팝업) — 타이머 카드와 따로 켜고 끈다(2026-11-30 소장님 피드백)
   mcols: 2,          // 스마트폰·태블릿이 넓을 때(폰 가로 화면·태블릿, 폭 740~899px) 칸 수(1|2) — 2026-11-29 소장님 요청
                      // 폭 740px 미만(폰 세로·폴더블)은 한 칸이 너무 좁아 늘 1칸
   cards: [
@@ -56,6 +58,15 @@ export const DEFAULT_LOOK = Object.freeze({
 });
 
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
+
+/** 카드 자리: L 왼쪽 줄 · R 오른쪽 줄 · W 한 줄 전체(두 줄을 가로지름) — 2026-11-30 소장님 피드백 */
+export const COLS = ['L', 'R', 'W'];
+export const COL_LABEL = { L: '왼쪽', R: '오른쪽', W: '한 줄 전체' };
+/** 사이드바 폭(px) — 끌어서 조절 */
+export const SIDE_MIN = 160;
+export const SIDE_MAX = 320;
+export const SIDE_DEFAULT = 216;
+export const clampSide = (w) => Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.round(Number(w) || SIDE_DEFAULT)));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 /** 저장값을 믿지 않고 늘 정상 모양으로 — 모르는 값은 기본값, 빠진 카드는 기본 위치로 채운다 */
@@ -72,6 +83,8 @@ export function normalizeLook(raw) {
     cols: raw.cols === 1 ? 1 : 2,
     mcols: raw.mcols === 1 ? 1 : 2,
     timerPlay: raw.timerPlay !== false,
+    sideW: clampSide(raw.sideW ?? d.sideW),
+    sideMin: raw.sideMin === true,
     cards: [],
   };
   const known = new Set(CARDS.map((c) => c.id));
@@ -79,7 +92,7 @@ export function normalizeLook(raw) {
   for (const c of Array.isArray(raw.cards) ? raw.cards : []) {
     if (!c || !known.has(c.id) || seen.has(c.id)) continue;
     seen.add(c.id);
-    out.cards.push({ id: c.id, col: c.col === 'R' ? 'R' : 'L', show: c.show !== false, folded: c.folded === true });
+    out.cards.push({ id: c.id, col: COLS.includes(c.col) ? c.col : 'L', show: c.show !== false, folded: c.folded === true });
   }
   for (const c of d.cards) if (!seen.has(c.id)) out.cards.push(c); // 새 카드가 생기면 기본값으로 끝에
   // 핵심 카드(루틴·할일)는 숨길 수 없다 — 숨기면 앱의 본래 기능이 사라진다
@@ -107,17 +120,32 @@ export function setCard(look, id, patch) {
   return normalizeLook({ ...look, cards: look.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
 }
 
-/** 카드를 같은 칸 안에서 위(-1)·아래(+1)로. 칸이 다른 카드·꺼 둔 카드는 건너뛴다(화면에 보이는 순서 기준) */
+/** 카드를 위(-1)·아래(+1)로 — 화면에 보이는 순서 기준.
+ *  왼쪽·오른쪽 카드는 같은 줄의 카드나 「한 줄 전체」 카드를 넘어간다(다른 줄 카드는 건너뜀).
+ *  「한 줄 전체」 카드와 한 줄 배치(cols=1)에서는 보이는 카드 아무거나 하나를 넘어간다. 꺼 둔 카드는 늘 건너뛴다 */
 export function moveCard(look, id, dir) {
   const cards = look.cards.slice();
   const i = cards.findIndex((c) => c.id === id);
   if (i < 0) return normalizeLook(look);
-  const col = look.cols === 1 ? null : cards[i].col;
+  const col = look.cols === 1 || cards[i].col === 'W' ? null : cards[i].col;
+  const passes = (c) => c.show && (!col || c.col === col || c.col === 'W');
   let j = i + dir;
-  // 칸이 다른 카드·꺼 둔 카드는 목록에 안 보이므로 건너뛴다
-  while (j >= 0 && j < cards.length && ((col && cards[j].col !== col) || !cards[j].show)) j += dir;
+  while (j >= 0 && j < cards.length && !passes(cards[j])) j += dir;
   if (j < 0 || j >= cards.length) return normalizeLook(look);
-  [cards[i], cards[j]] = [cards[j], cards[i]];
+  const [moved] = cards.splice(i, 1);
+  cards.splice(j, 0, moved);
+  return normalizeLook({ ...look, cards });
+}
+
+/** 끌어서 놓기: id 카드를 col 자리로, refId 카드 앞(after=false)·뒤(after=true)에. refId가 없으면 맨 끝 */
+export function placeCard(look, id, col, refId = null, after = false) {
+  const cards = look.cards.slice();
+  const i = cards.findIndex((c) => c.id === id);
+  if (i < 0 || !COLS.includes(col)) return normalizeLook(look);
+  const [moved] = cards.splice(i, 1);
+  const card = { ...moved, col };
+  const r = refId && refId !== id ? cards.findIndex((c) => c.id === refId) : -1;
+  if (r < 0) cards.push(card); else cards.splice(after ? r + 1 : r, 0, card);
   return normalizeLook({ ...look, cards });
 }
 
@@ -134,6 +162,22 @@ export function effectiveCols(look, width) {
 
 /** 화면에 놓을 순서: 2칸이면 L·R 두 줄, 1칸이면 한 줄(저장 순서 그대로).
  *  cols를 주면 그 칸 수로(화면 폭에 따른 실제 칸 수), 안 주면 컴퓨터 설정. narrow=true는 1칸(하위 호환) */
+/** 화면 구성: 위에서 아래로 「한 줄 전체」 칸과 「두 줄」 칸이 번갈아 나온다.
+ *  [{ type:'wide', id }, { type:'cols', L:[...], R:[...] }, ...]. 1칸이면 모두 한 줄(저장 순서 그대로) */
+export function layoutSegments(look, { cols } = {}) {
+  const shown = look.cards.filter((c) => c.show);
+  const n = cols ?? look.cols;
+  if (n === 1) return [{ type: 'cols', L: shown.map((c) => c.id), R: [] }];
+  const segs = [];
+  for (const c of shown) {
+    if (c.col === 'W') { segs.push({ type: 'wide', id: c.id }); continue; }
+    let last = segs[segs.length - 1];
+    if (!last || last.type !== 'cols') { last = { type: 'cols', L: [], R: [] }; segs.push(last); }
+    last[c.col].push(c.id);
+  }
+  return segs;
+}
+
 export function layoutCards(look, { narrow = false, cols } = {}) {
   const shown = look.cards.filter((c) => c.show);
   const n = narrow ? 1 : (cols ?? look.cols);

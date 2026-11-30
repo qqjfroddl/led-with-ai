@@ -3,7 +3,7 @@
 import '../styles/shell.css';
 import { THEMES, readSavedTheme, isDarkActive } from '../theme.js';
 import {
-  ACCENTS, CHECKS, CARDS, readLook, saveLook, setLook, setCard, moveCard, accentVars,
+  ACCENTS, CHECKS, CARDS, COL_LABEL, readLook, saveLook, setLook, setCard, moveCard, accentVars, clampSide, SIDE_DEFAULT,
 } from './lookPrefs.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { mountPushPanel } from '../features/push/pushPanel.js';
@@ -24,11 +24,22 @@ export function applyLook(next = look) {
   root.dataset.bigdate = look.bigDate ? '1' : '0';
   // 할일·루틴 옆 ▶·누적 시간은 타이머 카드와 따로 켜고 끈다(CSS) — ▶는 팝업으로 혼자 동작한다
   root.dataset.timer = look.timerPlay ? 'on' : 'off';
+  // 사이드바 폭·접기(PC)
+  root.style.setProperty('--side-w', `${look.sideW}px`);
+  root.dataset.side = look.sideMin ? 'min' : 'full';
+  document.querySelectorAll('[data-side-toggle]').forEach((b) => {
+    b.setAttribute('aria-expanded', String(!look.sideMin));
+    b.setAttribute('aria-label', look.sideMin ? '메뉴 펼치기' : '메뉴 접기');
+    b.title = look.sideMin ? '메뉴 펼치기' : '메뉴 접기';
+  });
   const vars = accentVars(look, isDarkActive(readSavedTheme()));
   for (const k of ['--t-accent', '--t-accent-soft', '--t-accent-line', '--t-on-accent']) {
     if (vars) root.style.setProperty(k, vars[k]); else root.style.removeProperty(k);
   }
 }
+
+/** 다른 모듈(오늘 화면 끌어서 옮기기 등)이 설정을 바꿀 때 */
+export function updateLook(next) { update(next); }
 
 function update(next) {
   look = saveLook(store(), next);
@@ -43,6 +54,9 @@ export function initShell() {
   started = true;
   applyLook(look);
   document.addEventListener('click', onDocClick);
+  document.addEventListener('pointerdown', onSideResizeDown);
+  document.addEventListener('keydown', onSideResizeKey);
+  document.addEventListener('dblclick', (e) => { if (e.target.closest?.('[data-side-resize]')) update(setLook(look, 'sideW', SIDE_DEFAULT)); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (isPanelOpen()) closePanel();
@@ -52,6 +66,35 @@ export function initShell() {
   document.addEventListener('click', (e) => { if (e.target.closest?.('[data-theme-pick]')) setTimeout(() => { applyLook(); renderPanelBody(); }, 0); });
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook()); } catch { /* 구형 브라우저 */ }
   window.addEventListener('hashchange', () => { closeSheet(); if (matchMedia('(max-width: 767px)').matches) closePanel(); });
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 사이드바 폭 조절(경계를 끌기 · ←→ 키 · 두 번 누르면 기본 폭)
+function onSideResizeDown(e) {
+  const h = e.target.closest?.('[data-side-resize]');
+  if (!h || e.button > 0 || look.sideMin) return;
+  e.preventDefault();
+  const side = h.closest('.app-side');
+  const left = side.getBoundingClientRect().left;
+  const root = document.documentElement;
+  root.classList.add('is-side-resizing');
+  h.setPointerCapture?.(e.pointerId);
+  let w = look.sideW;
+  const move = (ev) => { w = clampSide(ev.clientX - left); root.style.setProperty('--side-w', `${w}px`); h.setAttribute('aria-valuenow', String(w)); };
+  const up = () => {
+    h.removeEventListener('pointermove', move);
+    root.classList.remove('is-side-resizing');
+    if (w !== look.sideW) update(setLook(look, 'sideW', w)); // 손을 뗄 때 한 번 저장
+  };
+  h.addEventListener('pointermove', move);
+  h.addEventListener('pointerup', up, { once: true });
+  h.addEventListener('pointercancel', up, { once: true });
+}
+
+function onSideResizeKey(e) {
+  if (!e.target.closest?.('[data-side-resize]') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  update(setLook(look, 'sideW', look.sideW + (e.key === 'ArrowRight' ? 16 : -16)));
+  document.querySelector('[data-side-resize]')?.focus();
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 폰 아래 탭 → 하위 메뉴 시트
@@ -71,6 +114,7 @@ function onDocClick(e) {
   }
   if (!e.target.closest?.('.app-sheet')) closeSheet();
 
+  if (e.target.closest?.('[data-side-toggle]')) { update(setLook(look, 'sideMin', !look.sideMin)); return; }
   if (e.target.closest?.('[data-look-open]')) { isPanelOpen() ? closePanel() : openPanel(); return; }
   if (e.target.closest?.('[data-look-close]')) { closePanel(); return; }
   const set = e.target.closest?.('[data-look-set]');
@@ -86,7 +130,7 @@ function onDocClick(e) {
     const c = look.cards.find((x) => x.id === id);
     if (act === 'up') update(moveCard(look, id, -1));
     else if (act === 'down') update(moveCard(look, id, 1));
-    else if (act === 'col') update(setCard(look, id, { col: c.col === 'L' ? 'R' : 'L' }));
+    else if (act === 'col') update(setCard(look, id, { col: { L: 'R', R: 'W', W: 'L' }[c.col] || 'L' })); // 왼쪽 → 오른쪽 → 한 줄 전체
     else if (act === 'show') update(setCard(look, id, { show: !c.show }));
     else if (act === 'fold') update(setCard(look, id, { folded: !c.folded }));
   }
@@ -161,7 +205,7 @@ function renderPanelBody() {
           <span class="look-card-acts">
             <button type="button" data-card-act="up" data-card="${c.id}" aria-label="${cardLabel[c.id]} 위로">↑</button>
             <button type="button" data-card-act="down" data-card="${c.id}" aria-label="${cardLabel[c.id]} 아래로">↓</button>
-            ${look.cols === 2 || look.mcols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 왼쪽·오른쪽 바꾸기">${c.col === 'L' ? '왼쪽' : '오른쪽'}</button>` : ''}
+            ${look.cols === 2 || look.mcols === 2 ? `<button type="button" data-card-act="col" data-card="${c.id}" aria-label="${cardLabel[c.id]} 자리 바꾸기(왼쪽·오른쪽·한 줄 전체), 지금 ${COL_LABEL[c.col]}" title="누를 때마다 왼쪽 → 오른쪽 → 한 줄 전체">${COL_LABEL[c.col]}</button>` : ''}
             <button type="button" data-card-act="fold" data-card="${c.id}" aria-pressed="${c.folded}">${c.folded ? '접어서 시작' : '펼쳐서 시작'}</button>
           </span>
         </li>`).join('')}</ul>

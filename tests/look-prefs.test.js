@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_LOOK, normalizeLook, readLook, saveLook, setLook, setCard, moveCard, layoutCards, accentVars, LOOK_KEY, effectiveCols,
+  layoutSegments, placeCard, clampSide,
 } from '../src/shell/lookPrefs.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
@@ -103,4 +104,43 @@ test('timerPlay: 기본 켬, false만 끔 — 타이머 카드와 따로', () =>
   assert.equal(normalizeLook({ timerPlay: 'x' }).timerPlay, true);
   const l = setCard(normalizeLook(null), 'timer', { show: false });
   assert.equal(l.timerPlay, true);
+});
+
+test('한 줄 전체(W): 위아래로 두 줄 칸과 번갈아 놓인다', () => {
+  let l = setCard(normalizeLook(null), 'quote', { col: 'W' });
+  // 순서: routine L, todo R, quote W, timer R, refl L
+  assert.deepEqual(layoutSegments(l), [
+    { type: 'cols', L: ['routine'], R: ['todo'] },
+    { type: 'wide', id: 'quote' },
+    { type: 'cols', L: ['refl'], R: ['timer'] },
+  ]);
+  assert.deepEqual(layoutSegments(l, { cols: 1 }), [{ type: 'cols', L: ['routine', 'todo', 'quote', 'timer', 'refl'], R: [] }]);
+  assert.equal(normalizeLook({ cards: [{ id: 'quote', col: 'X' }] }).cards[0].col, 'L');
+});
+
+test('moveCard: 왼쪽 카드는 한 줄 전체 카드를 넘어 위 칸으로', () => {
+  let l = setCard(normalizeLook(null), 'quote', { col: 'W' });
+  l = moveCard(l, 'refl', -1); // refl(L) 위 = timer(R) 건너뛰고 quote(W)를 넘음
+  assert.deepEqual(layoutSegments(l).slice(0, 2), [{ type: 'cols', L: ['routine', 'refl'], R: ['todo'] }, { type: 'wide', id: 'quote' }]);
+  l = moveCard(l, 'quote', -1); // W는 보이는 카드 하나를 넘는다
+  assert.equal(layoutSegments(l)[0].type, 'cols');
+  assert.deepEqual(l.cards.filter((c) => c.show).map((c) => c.id).slice(0, 4), ['routine', 'todo', 'quote', 'refl']);
+});
+
+test('placeCard: 끌어 놓기 — 자리·앞뒤', () => {
+  let l = normalizeLook(null);
+  l = placeCard(l, 'timer', 'W', 'routine', false);
+  assert.deepEqual(layoutSegments(l)[0], { type: 'wide', id: 'timer' });
+  l = placeCard(l, 'refl', 'R', 'todo', true);
+  assert.deepEqual(layoutSegments(l)[1], { type: 'cols', L: ['routine', 'quote'], R: ['todo', 'refl'] });
+  l = placeCard(l, 'routine', 'L', null);
+  assert.equal(l.cards.at(-1).id, 'routine');
+});
+
+test('사이드바 폭·접기', () => {
+  assert.equal(normalizeLook(null).sideW, 216);
+  assert.equal(normalizeLook({ sideW: 999 }).sideW, 320);
+  assert.equal(normalizeLook({ sideW: 10 }).sideW, 160);
+  assert.equal(clampSide('abc'), 216);
+  assert.equal(normalizeLook({ sideMin: true }).sideMin, true);
 });

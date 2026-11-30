@@ -193,15 +193,19 @@ export async function renderNavigation(currentRoute, profile) {
   // 인생관리 2.0 메뉴: PC 왼쪽 사이드바(기본)·위 가로 메뉴, 폰 아래 탭(기본)·위 — 무엇을 보일지는 shell.css가 data-menu/data-mmenu로 고른다
   const sideHtml = `
     <aside class="app-side" aria-label="메뉴">
-      <a href="#/today" class="side-brand"><i data-lucide="sparkles"></i><span>인생관리시스템</span></a>
+      <div class="side-top">
+        <a href="#/today" class="side-brand" title="인생관리시스템"><i data-lucide="sparkles"></i><span>인생관리시스템</span></a>
+        <button type="button" class="side-toggle" data-side-toggle aria-label="메뉴 접기" title="메뉴 접기"><i data-lucide="panel-left"></i></button>
+      </div>
+      <div class="side-resize" data-side-resize role="separator" aria-orientation="vertical" aria-label="메뉴 폭 조절(← → 키, 두 번 누르면 기본 폭)" tabindex="0" aria-valuemin="160" aria-valuemax="320"></div>
       ${navGroups.map((group) => `
         <div class="side-group" data-group="${group.id}">
           <div class="side-label">${group.label}</div>
           ${group.routes.map((route) => {
             const on = currentRoute === route.path || ((route.path === '/weekly' || route.path === '/monthly') && currentRoute === '/reports');
             return route.external
-              ? `<a href="${route.url}" target="_blank" rel="noopener noreferrer" class="side-item nav-item-external" data-route="${route.path}" data-external-url="${route.url}"><i data-lucide="${route.icon}"></i><span>${route.label}</span></a>`
-              : `<a href="#${route.path}" class="side-item${on ? ' is-on' : ''}" data-route="${route.path}"${on ? ' aria-current="page"' : ''}><i data-lucide="${route.icon}"></i><span>${route.label}</span></a>`;
+              ? `<a href="${route.url}" target="_blank" rel="noopener noreferrer" class="side-item nav-item-external" data-route="${route.path}" data-external-url="${route.url}" title="${route.label}"><i data-lucide="${route.icon}"></i><span>${route.label}</span></a>`
+              : `<a href="#${route.path}" class="side-item${on ? ' is-on' : ''}" data-route="${route.path}"${on ? ' aria-current="page"' : ''} title="${route.label}"><i data-lucide="${route.icon}"></i><span>${route.label}</span></a>`;
           }).join('')}
         </div>`).join('')}
     </aside>`;

@@ -1,5 +1,6 @@
 // 오늘의 문장 위젯 — DOM (2026-11-29, 장준식)
-// mountQuote(el, { userId, getToday }) → 떼는 함수. getToday()는 사용자 시간대 기준 'YYYY-MM-DD'.
+// mountQuote(el, { userId, getToday, chipsHost }) → 떼는 함수. getToday()는 사용자 시간대 기준 'YYYY-MM-DD'.
+// chipsHost를 주면 묶음 칩(인생관리·명언·책·성경·내 문장)을 그 자리(카드 제목 옆)에 그린다 — 2026-11-30 소장님 피드백
 // 위계: 문장 본문(가장 크게) > 출처 > 묶음 칩·버튼 > 묶음 설명(가장 조용하게). 색은 테마 토큰만(quotes.css).
 // 기기 저장(localStorage, 실패해도 동작): led-quote-set = 고른 묶음, led-quote-next = 그날 「다른 문장」 누른 횟수
 import { confirmDialog } from '../../utils/confirm.js';
@@ -27,7 +28,7 @@ const ICON = {
   alert: svg('<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>', 18),
 };
 
-export function mountQuote(el, { userId, getToday } = {}) {
+export function mountQuote(el, { userId, getToday, chipsHost = null } = {}) {
   if (!el) throw new Error('mountQuote: 붙일 요소가 없습니다.');
   const today = () => {
     try { return String(getToday?.() || ''); } catch { return ''; }
@@ -103,7 +104,7 @@ export function mountQuote(el, { userId, getToday } = {}) {
     const meta = [set?.note, list.length ? `${list.length}개` : ''].filter(Boolean).join(' · ');
     const nextBtn = list.length > 1
       ? `<button type="button" class="lq-btn" data-lq-act="next">${ICON.next}<span>다른 문장</span></button>` : '';
-    return `${chipsHtml(sets, current)}
+    return `${chipsHost ? '' : chipsHtml(sets, current)}
       <div class="lq-main" aria-live="polite">${body}</div>
       ${(meta || nextBtn) ? `<div class="lq-foot"><span class="lq-note">${esc(meta)}</span>${nextBtn}</div>` : ''}
       ${isMine ? addFormHtml() + manageHtml(list) : ''}`;
@@ -111,7 +112,8 @@ export function mountQuote(el, { userId, getToday } = {}) {
 
   function render() {
     if (dead) return;
-    const focusAct = document.activeElement && el.contains(document.activeElement)
+    const inHost = (n) => n && (el.contains(n) || chipsHost?.contains(n));
+    const focusAct = inHost(document.activeElement)
       ? (document.activeElement.dataset.lqAct || (document.activeElement.dataset.lqSet ? `set:${document.activeElement.dataset.lqSet}` : null)
         || (document.activeElement.classList.contains('lq-input') ? 'input' : null))
       : null;
@@ -132,12 +134,16 @@ export function mountQuote(el, { userId, getToday } = {}) {
       inner = readyHtml();
     }
     el.innerHTML = `<div class="lq" data-lq-state="${st.status}">${inner}</div>`;
+    if (chipsHost) {
+      const sets = st.status === 'ready' ? visibleSets(st.data.sets) : [];
+      chipsHost.innerHTML = sets.length ? chipsHtml(sets, resolveSet(st.set, sets)) : '';
+    }
     const det = el.querySelector('[data-lq-manage]');
     det?.addEventListener('toggle', () => { st.manageOpen = det.open; });
     if (focusAct) {
       const sel = focusAct === 'input' ? '.lq-input'
         : focusAct.startsWith('set:') ? `[data-lq-set="${CSS.escape(focusAct.slice(4))}"]` : `[data-lq-act="${focusAct}"]`;
-      el.querySelector(sel)?.focus();
+      (el.querySelector(sel) || chipsHost?.querySelector(sel))?.focus();
     }
   }
 
@@ -244,6 +250,7 @@ export function mountQuote(el, { userId, getToday } = {}) {
   }
 
   el.addEventListener('click', onClick);
+  chipsHost?.addEventListener('click', onClick);
   el.addEventListener('submit', onSubmit);
   el.addEventListener('input', onInput);
   document.addEventListener('visibilitychange', onVisible);
@@ -252,6 +259,8 @@ export function mountQuote(el, { userId, getToday } = {}) {
   return function unmount() {
     dead = true;
     el.removeEventListener('click', onClick);
+    chipsHost?.removeEventListener('click', onClick);
+    if (chipsHost) chipsHost.innerHTML = '';
     el.removeEventListener('submit', onSubmit);
     el.removeEventListener('input', onInput);
     document.removeEventListener('visibilitychange', onVisible);
