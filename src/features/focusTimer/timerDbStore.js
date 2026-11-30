@@ -1,25 +1,47 @@
 // 집중 시간 DB 저장 어댑터(인생관리 2.0 2단계) — createLocalStore와 같은 동기 인터페이스.
 // - 누적(addSpent)은 DB focus_sessions에 한 줄씩. 화면은 캐시로 즉시 답한다
-// - 진행 중 타이머·소리 설정은 기기 저장 그대로(local에 위임)
+// - 진행 중 타이머(2026-11-30 소장님 결정): 기기 저장을 정본으로 즉시 답하고, DB focus_running(사용자당 1줄)에
+//   같이 올린다. 다른 기기(폰·PC·박소장 대시보드)가 바꾼 것은 화면이 보일 때·돌아올 때·15초마다 받아 온다
+// - 같은 타이머 한 번이 두 기기에서 동시에 끝나도 run_id로 한 줄만 남는다(DB 고유 색인)
 // - 테이블이 없거나(마이그레이션 전) 저장이 실패하면 기기에 「보낼 것」으로 모아 두고 다음 ready()에 다시 보낸다
 import { createLocalStore } from './timerStore.js';
 
 const PENDING_KEY = 'led-focus-pending';
+const RUN_AT_KEY = 'led-focus-running-at'; // 이 기기가 마지막으로 맞춘 DB 시각(서버 시각)
 const DAYS_BACK = 31;
+const SYNC_EVERY_MS = 15000;
 
 const kindToDb = (kind) => (kind === 'todo' || kind === 'routine' ? kind : 'free');
 const kindFromDb = (kind) => (kind === 'free' ? 'focus' : kind);
 const keyOf = (kind, id) => `${kind}:${id}`;
+const isDuplicate = (e) => String(e?.code || '') === '23505';
+const isRunIdMissing = (e) => /run_id/.test(String(e?.message || '')) && /column|schema cache/i.test(String(e?.message || ''));
 
-function readPending() { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch { return []; } }
-function writePending(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-500))); } catch { /* 무시 */ } }
+function lsGet(key) { try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; } }
+function lsSet(key, v) { try { globalThis.localStorage?.setItem(key, v); } catch { /* 무시 */ } }
+function readPending() { try { return JSON.parse(lsGet(PENDING_KEY) || '[]'); } catch { return []; } }
+function writePending(list) { lsSet(PENDING_KEY, JSON.stringify(list.slice(-500))); }
 
 /**
- * @param {{ supabase, userId: string, isNotMigrated?: (e)=>boolean, local?: object, daysBack?: number, today?: () => string, onLoad?: () => void }} o
+ * @param {{ supabase, userId: string, isNotMigrated?: (e)=>boolean, local?: object, daysBack?: number, today?: () => string,
+ *           onLoad?: () => void, syncEveryMs?: number, autoSync?: boolean }} o
+ *   autoSync=false면 화면 이벤트·주기 받기를 걸지 않는다(테스트). syncRunning()으로 직접 부른다
  */
-export function createDbStore({ supabase, userId, isNotMigrated = () => false, local = createLocalStore(), daysBack = DAYS_BACK, today, onLoad } = {}) {
+export function createDbStore({ supabase, userId, isNotMigrated = () => false, local = createLocalStore(), daysBack = DAYS_BACK, today, onLoad,
+  syncEveryMs = SYNC_EVERY_MS, autoSync = true } = {}) {
   const cache = new Map(); // date → Map(key → minutes)
   let dbOk = true;
+  let runIdOk = true;   // focus_sessions.run_id 칸이 있다
+  let runOk = true;     // focus_running 표가 있다
+  let remoteRunning = null; // 다른 기기가 바꾼 타이머를 받았을 때 부를 함수(위젯이 건다)
+  let pushSeq = 0;      // 올리기 순번 — 받기 도중 올리기가 끼면 받은 값을 버린다
+  let inflight = 0;
+  let dirty = false;    // 올리기가 실패해 DB가 이 기기보다 뒤처져 있다
+  let syncing = null;
+  let synced = false;   // 처음 한 번 DB와 맞췄다 — 그 전에는 올리지 않는다(이 기기의 묵은 타이머가 다른 기기 것을 덮지 않게)
+  let held = false;     // 맞추기 전에 이 기기에서 바뀐 것이 있다
+  const unbind = [];
+
   const bump = (date, key, min) => {
     if (!cache.has(date)) cache.set(date, new Map());
     const m = cache.get(date);
@@ -28,11 +50,14 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
   };
 
   async function send(row) {
-    const { error } = await supabase.from('focus_sessions').insert(row);
-    if (error) {
-      if (isNotMigrated(error)) dbOk = false;
-      throw error;
-    }
+    let r = row;
+    if (!runIdOk && 'run_id' in r) { const { run_id: _drop, ...rest } = r; r = rest; }
+    const { error } = await supabase.from('focus_sessions').insert(r);
+    if (!error) return 'ok';
+    if (isDuplicate(error)) return 'duplicate'; // 다른 기기가 이 타이머를 이미 기록했다
+    if ('run_id' in r && isRunIdMissing(error)) { runIdOk = false; return send(row); } // 칸 추가 전 — 옛 방식으로
+    if (isNotMigrated(error)) dbOk = false;
+    throw error;
   }
 
   async function flushPending() {
@@ -43,27 +68,101 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     writePending(left);
   }
 
+  // ── 진행 중 타이머 잇기 ──
+  async function pushRunning(run) {
+    if (!runOk) return;
+    pushSeq++;
+    inflight++;
+    try {
+      const { data, error } = await supabase.from('focus_running')
+        .upsert({ user_id: userId, run: run ?? null }, { onConflict: 'user_id' })
+        .select('updated_at').single();
+      if (error) {
+        if (isNotMigrated(error)) runOk = false;
+        else dirty = true;
+        return;
+      }
+      dirty = false;
+      if (data?.updated_at) lsSet(RUN_AT_KEY, data.updated_at);
+    } catch {
+      dirty = true;
+    } finally {
+      inflight--;
+    }
+  }
+
+  /** DB의 타이머를 받아 이 기기보다 나중이면 이 기기에 덮는다. 바뀌었으면 위젯에 알린다 */
+  async function pullRunning() {
+    if (!runOk) return;
+    if (dirty) { await pushRunning(local.loadRunning()); if (dirty) return; } // 못 올린 게 먼저다
+    const seq = pushSeq;
+    const { data, error } = await supabase.from('focus_running').select('run, updated_at').eq('user_id', userId).maybeSingle();
+    if (error) { if (isNotMigrated(error)) runOk = false; return; }
+    if (seq !== pushSeq || inflight > 0) return; // 받는 사이에 이 기기가 바꿨다 — 이 기기 값이 더 새롭다
+    const first = !synced;
+    synced = true;
+    const cur = local.loadRunning();
+    if (!data) { if (cur) await pushRunning(cur); held = false; return; } // DB에 아직 없음 — 이 기기 것을 올린다
+    const at = lsGet(RUN_AT_KEY);
+    if (at && Date.parse(data.updated_at) <= Date.parse(at)) { // DB가 이 기기보다 새롭지 않다
+      if (first && held) { held = false; await pushRunning(cur); } // 맞추기 전에 이 기기에서 바뀐 것을 이제 올린다
+      return;
+    }
+    held = false; // 다른 기기가 나중에 바꿨다 — 그쪽이 정본
+    lsSet(RUN_AT_KEY, data.updated_at);
+    if (JSON.stringify(cur ?? null) === JSON.stringify(data.run ?? null)) return;
+    if (data.run) local.saveRunning(data.run); else local.clearRunning();
+    try { remoteRunning?.(); } catch (e) { console.error('[focusTimer] 다른 기기 타이머 반영 오류', e); }
+  }
+
+  function syncRunning() {
+    syncing ??= pullRunning().catch(() => {}).finally(() => { syncing = null; });
+    return syncing;
+  }
+
+  function startAutoSync() {
+    if (!autoSync || unbind.length) return;
+    const doc = globalThis.document;
+    const visible = () => !doc || doc.visibilityState !== 'hidden';
+    const onVis = () => { if (visible()) syncRunning(); };
+    if (doc) { doc.addEventListener('visibilitychange', onVis); unbind.push(() => doc.removeEventListener('visibilitychange', onVis)); }
+    if (globalThis.addEventListener) { globalThis.addEventListener('focus', onVis); unbind.push(() => globalThis.removeEventListener('focus', onVis)); }
+    const h = setInterval(() => { if (visible()) syncRunning(); }, syncEveryMs);
+    h?.unref?.(); // (node 테스트) 주기 받기가 프로세스를 붙잡지 않게
+    unbind.push(() => clearInterval(h));
+  }
+
   return {
     /** 최근 한 달 기록을 불러 캐시를 채운다. 테이블이 없으면 기기 저장으로 돌아간다 */
     async ready() {
       const t = today?.() || new Date().toISOString().slice(0, 10);
       const from = new Date(`${t}T00:00:00Z`);
       from.setUTCDate(from.getUTCDate() - daysBack);
+      // 진행 중 타이머는 집중 기록과 따로 — 한쪽 표가 없어도 다른 쪽은 동작한다
+      const running = syncRunning().then(startAutoSync);
       const { data, error } = await supabase.from('focus_sessions').select('kind, item_id, day, minutes')
         .eq('user_id', userId).gte('day', from.toISOString().slice(0, 10));
-      if (error) { dbOk = !isNotMigrated(error) && dbOk; if (!dbOk) return; throw error; }
+      if (error) { dbOk = !isNotMigrated(error) && dbOk; await running; if (!dbOk) return; throw error; }
       cache.clear();
       for (const r of data || []) bump(r.day, keyOf(kindFromDb(r.kind), r.item_id || 'free'), r.minutes);
       // 아직 못 보낸 것도 화면 합계에 넣고, 다시 보내 본다
       for (const r of readPending()) bump(r.day, keyOf(kindFromDb(r.kind), r.item_id || 'free'), r.minutes);
       flushPending().catch(() => {});
+      await running;
       onLoad?.(); // 화면의 ⏱ 배지를 DB 값으로 다시 그리게
     },
-    addSpent(kind, id, date, minutes) {
+    /** runId = 타이머 한 번의 id. 두 기기가 같은 타이머를 기록하려 하면 DB가 하나만 받는다 */
+    addSpent(kind, id, date, minutes, runId) {
       if (!dbOk) return local.addSpent(kind, id, date, minutes);
-      const total = bump(date, keyOf(kind, id), minutes);
+      const key = keyOf(kind, id);
+      const total = bump(date, key, minutes);
       const row = { user_id: userId, kind: kindToDb(kind), item_id: kindToDb(kind) === 'free' ? null : String(id), day: date, minutes, started_at: null };
-      send(row).catch(() => writePending([...readPending(), row]));
+      if (runId) row.run_id = String(runId);
+      send(row).then((r) => {
+        if (r !== 'duplicate') return;
+        bump(date, key, -minutes); // 이미 다른 기기가 쌓았다 — 화면 합계에서 뺀다
+        onLoad?.();
+      }).catch(() => writePending([...readPending(), row]));
       return total;
     },
     getSpent(kind, id, date) {
@@ -77,8 +176,12 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
       return s;
     },
     loadRunning: () => local.loadRunning(),
-    saveRunning: (run) => local.saveRunning(run),
-    clearRunning: () => local.clearRunning(),
+    saveRunning: (run) => { local.saveRunning(run); if (synced) pushRunning(run); else held = true; },
+    clearRunning: () => { local.clearRunning(); if (synced) pushRunning(null); else held = true; },
+    /** 위젯이 건다 — 다른 기기에서 바뀐 타이머가 이 기기 저장에 들어오면 부른다 */
+    onRemoteRunning(fn) { remoteRunning = typeof fn === 'function' ? fn : null; },
+    syncRunning,
+    dispose() { for (const f of unbind.splice(0)) f(); remoteRunning = null; },
     prune: (d) => local.prune?.(d),
     getPref: (name) => local.getPref(name),
     setPref: (name, value) => local.setPref(name, value),

@@ -379,7 +379,12 @@ class Router {
               const { signInWithGoogle } = await import('./utils/auth.js');
               
               console.log('[Router] Starting Google login...');
-              await signInWithGoogle();
+              const res = await signInWithGoogle();
+              if (res?.embedded) { // 박소장 대시보드 안 — 새 창에서 로그인하면 여기도 자동으로 열린다
+                loginBtn.disabled = false;
+                loginBtn.textContent = '새 창에서 로그인해 주세요 (다시 열기)';
+                return;
+              }
               // OAuth는 리디렉션이 발생하므로 여기까지 도달하지 않을 수 있음
             } catch (error) {
               console.error('[Router] Login error:', error);

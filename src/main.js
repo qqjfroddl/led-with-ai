@@ -9,6 +9,13 @@ import { router } from './router.js';
 
 // 전역 상태
 let currentUser = null;
+
+// 박소장 대시보드 안: 새 창에서 로그인·로그아웃하면 같은 저장소(같은 사이트)가 바뀐다 → 이 틀도 다시 읽는다
+if (document.documentElement.classList.contains('is-embed')) {
+  window.addEventListener('storage', (e) => {
+    if (e.key && e.key.startsWith('sb-') && e.key.endsWith('-auth-token')) location.reload();
+  });
+}
 let currentProfile = null;
 
 // 초기 로드

@@ -81,6 +81,8 @@ export function initFocusTimer(o = {}) {
   on(document, 'visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
   on(window, 'pageshow', () => tick()); // 뒤로가기 캐시(bfcache)에서 돌아왔을 때
   on(window, 'storage', onStorage);
+  // 다른 기기(폰·PC·대시보드)에서 바뀐 타이머가 DB로 들어오면 다시 읽는다 (2026-11-30)
+  store.onRemoteRunning?.(() => { if (S && S.store === store) loadFromStore({ signal: false }); });
 
   loadFromStore({ signal: false });
   const ready = Promise.resolve(store.ready?.()).then(() => { if (S && S.store === store) loadFromStore({ signal: false }); }).catch(() => {});
@@ -181,6 +183,7 @@ export function destroy() {
   stopRing();
   closePop();
   for (const [t, ev, fn] of S.listeners) t.removeEventListener(ev, fn);
+  try { S.store.dispose?.(); } catch { /* 정리 실패는 무시 */ }
   S = null;
 }
 
@@ -227,7 +230,7 @@ function finish({ live }) {
   if (cur && cur.id === run.id && cur.status === 'done') {
     S.run = cur;
   } else {
-    credit(run.target, run.date, done.minutes);
+    credit(run.target, run.date, done.minutes, run.id);
     S.run = done;
     S.store.saveRunning(done);
   }
@@ -247,7 +250,7 @@ function stop({ quiet }) {
   if (!run || run.status === 'done') return;
   const { minutes } = stopRun(run, S.now());
   const cur = S.store.loadRunning();
-  if (!cur || cur.id === run.id) credit(run.target, run.date, minutes); // 다른 탭이 이미 바꿨으면 쌓지 않는다
+  if (!cur || cur.id === run.id) credit(run.target, run.date, minutes, run.id); // 다른 탭이 이미 바꿨으면 쌓지 않는다
   if (run.target) setPickTarget(run.target);
   stopRing();
   setRun(null, { user: true });
@@ -289,10 +292,10 @@ function dismissDone() {
   setRun(null, { user: true });
 }
 
-function credit(target, date, minutes) {
+function credit(target, date, minutes, runId) {
   if (!minutes) return;
   const t = target || FREE;
-  const total = S.store.addSpent(t.kind, t.id, date, minutes);
+  const total = S.store.addSpent(t.kind, t.id, date, minutes, runId); // runId: 두 기기가 같은 타이머를 두 번 쌓지 않게
   try { S.onSpentChange({ kind: t.kind, id: t.id, date, minutes: total, added: minutes }); } catch (e) { console.error('[focusTimer] onSpentChange 오류', e); }
 }
 
@@ -305,7 +308,7 @@ function loadFromStore({ signal }) {
     return;
   }
   S.run = run;
-  if (!run) S.store.clearRunning(); // 깨진 값 정리
+  if (!run && saved) S.store.clearRunning(); // 깨진 값 정리(없던 것을 「비움」으로 올려 다른 기기 타이머를 지우지 않게)
   scheduleBeep();
   tick();
   rerenderAll();

@@ -23,6 +23,14 @@
   
   <!-- 파비콘 동적 변경 스크립트 (로컬 개발 환경 감지) -->
   <script>
+    // 박소장 대시보드 안에 띄울 때(2026-11-30): 메뉴 없이 오늘 화면만 — 첫 그리기 전에 표시해 깜빡임을 막는다
+    (function () {
+      var framed = false;
+      try { framed = window.self !== window.top; } catch (e) { framed = true; }
+      if (framed || /[?&]embed=1\b/.test(location.search)) document.documentElement.classList.add('is-embed');
+    })();
+  </script>
+  <script>
     (function() {
       const hostname = window.location.hostname;
       const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';

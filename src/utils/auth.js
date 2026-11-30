@@ -19,6 +19,12 @@ let profileLoadPromise = null;
  * 삼성 인터넷 및 모바일 브라우저 호환성 개선
  */
 export async function signInWithGoogle() {
+  // 박소장 대시보드 안(틀 안)에서는 구글 로그인 화면이 열리지 않는다(구글이 틀 안 표시를 막음).
+  // 같은 주소를 새 창으로 열어 거기서 로그인하면, 이 틀은 저장소 변경을 듣고 스스로 다시 읽는다(main.js)
+  if (document.documentElement.classList.contains('is-embed')) {
+    window.open(`${window.location.origin}/index.html#/today`, '_blank', 'noopener');
+    return { data: null, embedded: true };
+  }
   const supabase = await getSupabase();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
