@@ -16,7 +16,7 @@ import {
   isRecurringActive, describeRepeat, formatMonthDay,
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
-import { suggestMeaning } from '../features/blockAi/blockAi.js';
+import { suggest } from '../features/blockAi/blockAi.js';
 
 const INTRO_KEY = 'led-v2-intro-seen';
 const DOMAIN_LABEL = Object.fromEntries(DOMAINS.map((d) => [d.key, d.label]));
@@ -327,6 +327,7 @@ function detailHtml() {
       ${S.editing === 'plan' ? `
         <form data-form="plan" class="plan-form">
           <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="실천계획">${esc(plan?.plan_text || '')}</textarea>
+          ${aiHostHtml('plan', '올해 목표에 맞춰 이번 달 행동 후보 3개를 드립니다')}
           <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
         </form>` : (plan?.plan_text ? `<div class="plan-plan">${esc(plan.plan_text)}</div>` : '<p class="plan-none">이번 달은 비워 두었습니다</p>')}
     </section>
@@ -368,6 +369,7 @@ function goalFormHtml(mode, value, submitLabel, note = '', optional = false) {
   return `<form data-form="goal" data-mode="${mode}" class="plan-form">
     ${note ? `<p class="plan-form-note">${note}</p>` : ''}
     <input name="goal" maxlength="${LIMITS.goal}" value="${esc(value)}" placeholder="${PROMPTS.goal}${optional ? ' (선택)' : ''}" aria-label="올해 목표" autocomplete="off">
+    ${aiHostHtml('goal', '작게 시작할 수 있는 목표 후보 3개를 드립니다')}
     <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">${submitLabel}</button></div>
   </form>`;
 }
@@ -377,11 +379,7 @@ function blockEditFormHtml(b) {
     <div class="plan-dhead-dom">${DOMAIN_LABEL[b.domain]}</div>
     <input name="keyword" maxlength="${LIMITS.keyword}" value="${esc(b.keyword)}" aria-label="키워드" required>
     <input name="meaning" maxlength="${LIMITS.meaning}" value="${esc(b.meaning || '')}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄">
-    <div class="plan-ai" data-ai-host>
-      <button type="button" class="plan-ai-btn" data-act="ai-meaning"><i data-lucide="sparkles" aria-hidden="true"></i>AI 추천</button>
-      <span class="plan-ai-note">키워드를 적고 누르면 한 줄 후보 3개를 드립니다</span>
-      <div class="plan-ai-list" aria-live="polite"></div>
-    </div>
+    ${aiHostHtml('meaning', '키워드를 적고 누르면 한 줄 후보 3개를 드립니다')}
     <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
   </form>`;
 }
@@ -392,11 +390,7 @@ function newBlockFormHtml({ domain, position }) {
     <form data-form="new-block" data-domain="${domain}" data-pos="${position}" class="plan-form">
       <input name="keyword" maxlength="${LIMITS.keyword}" placeholder="${esc(firstPlaceholder(domain, position))}" aria-label="키워드" required autocomplete="off">
       <input name="meaning" maxlength="${LIMITS.meaning}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄" autocomplete="off">
-    <div class="plan-ai" data-ai-host>
-      <button type="button" class="plan-ai-btn" data-act="ai-meaning"><i data-lucide="sparkles" aria-hidden="true"></i>AI 추천</button>
-      <span class="plan-ai-note">키워드를 적고 누르면 한 줄 후보 3개를 드립니다</span>
-      <div class="plan-ai-list" aria-live="polite"></div>
-    </div>
+    ${aiHostHtml('meaning', '키워드를 적고 누르면 한 줄 후보 3개를 드립니다')}
       <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="close">취소</button><button type="submit" class="plan-btn">블록 만들기</button></div>
     </form>`;
 }
@@ -464,22 +458,40 @@ function unlinkedHtml() {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 이벤트
-// 9블록 「의미 한 줄」 AI 추천 — 후보만 보여 주고, 고르면 입력칸에 채운다(저장은 사람이)
-async function aiMeaning(btn) {
+/** 「AI 추천」 칸 — kind: meaning | goal | plan */
+function aiHostHtml(kind, note) {
+  return `<div class="plan-ai" data-ai-host data-ai-kind="${kind}">
+      <button type="button" class="plan-ai-btn" data-act="ai-suggest"><i data-lucide="sparkles" aria-hidden="true"></i>AI 추천</button>
+      <span class="plan-ai-note">${note}</span>
+      <div class="plan-ai-list" aria-live="polite"></div>
+    </div>`;
+}
+
+const selectedBlock = () => (typeof S.selected === 'string' ? S.data?.blocks.find((b) => b.id === S.selected) : null);
+
+// 9블록 AI 추천 — 후보만 보여 주고, 고르면 입력칸에 채운다(저장은 사람이)
+async function aiSuggest(btn) {
   const form = btn.closest('form');
   const host = btn.closest('[data-ai-host]');
+  const kind = host.dataset.aiKind || 'meaning';
   const list = host.querySelector('.plan-ai-list');
   const note = host.querySelector('.plan-ai-note');
-  const keyword = form?.keyword?.value.trim();
+  const b = selectedBlock();
+  const keyword = (kind === 'meaning' ? form?.keyword?.value : b?.keyword)?.trim();
   if (!keyword) { note.textContent = '키워드를 먼저 적어 주세요'; form?.keyword?.focus(); return; }
+  const domain = kind === 'meaning' ? form.dataset.domain : b.domain;
+  const goal = kind === 'plan' ? (currentGoal(S.data.goals, b.id, S.year)?.goal || '') : '';
   btn.disabled = true; btn.setAttribute('aria-busy', 'true');
   note.textContent = '문장을 고르는 중…';
   list.innerHTML = '';
-  const r = await suggestMeaning({ domain: form.dataset.domain, keyword, meaning: form.meaning?.value || '' });
+  const r = await suggest({
+    kind, domain, keyword, goal, year: S.year, month: monthLabel(S.month),
+    meaning: kind === 'meaning' ? form.meaning?.value || '' : b?.meaning || '',
+  });
   btn.disabled = false; btn.removeAttribute('aria-busy');
   if (!r.ok) { note.textContent = r.message; return; }
   list.innerHTML = r.suggestions.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('');
-  note.textContent = `골라서 내 말로 고쳐 쓰세요${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : ''}`;
+  note.textContent = `${kind === 'plan' ? '누르면 계획에 한 줄씩 더해집니다' : '골라서 내 말로 고쳐 쓰세요'}${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : ''}`;
   btn.lastChild.textContent = '다른 후보';
 }
 
@@ -511,10 +523,16 @@ function onClick(e) {
     focusDetail();
   } else if (act === 'goal-close') { S.editing = `goal-close:${t.dataset.status}`; renderBody(); focusDetail(); }
   else if (act === 'block-release') releaseSelected();
-  else if (act === 'ai-meaning') aiMeaning(t);
+  else if (act === 'ai-suggest') aiSuggest(t);
   else if (act === 'ai-pick') {
     const form = t.closest('form');
-    if (form?.meaning) { form.meaning.value = t.dataset.text; form.meaning.focus(); form.meaning.select?.(); }
+    const kind = t.closest('[data-ai-host]')?.dataset.aiKind;
+    const field = kind === 'goal' ? form?.goal : kind === 'plan' ? form?.plan : form?.meaning;
+    if (field && kind === 'plan') {
+      const lines = field.value.split('\n').map((x) => x.trim()).filter(Boolean);
+      if (!lines.includes(t.dataset.text)) field.value = [...lines, t.dataset.text].join('\n'); // 계획은 한 줄씩 더한다
+      field.focus();
+    } else if (field) { field.value = t.dataset.text; field.focus(); field.select?.(); }
     t.closest('.plan-ai-list')?.querySelectorAll('[data-act="ai-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
   }
   else if (act === 'unlink') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, null), '블록에서 뗐습니다');

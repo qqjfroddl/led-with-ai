@@ -1,9 +1,12 @@
-// 9블록 「의미 한 줄」 AI 추천 — 클라이언트 (서버: supabase/functions/ai-block-suggest)
+// 9블록 AI 추천(의미 한 줄·올해 목표·이번 달 실천계획) — 클라이언트 (서버: supabase/functions/ai-block-suggest)
 // 후보만 받아 보여 주고, 고르면 입력칸에 채운다. 저장은 사람이 「저장」을 눌러야 한다.
 import { supabase } from '../../config/supabase.js';
 
 /** @returns {Promise<{ok:true, suggestions:string[], remaining:number} | {ok:false, reason:'limit'|'soon'|'login'|'fail', message:string}>} */
-export async function suggestMeaning({ domain, keyword, meaning = '' }) {
+export async function suggestMeaning(args) { return suggest({ kind: 'meaning', ...args }); }
+
+/** kind: meaning(의미 한 줄) | goal(올해 목표) | plan(이번 달 실천계획) — 하루 10회는 셋을 합쳐 센다 */
+export async function suggest({ kind = 'meaning', domain, keyword, meaning = '', goal = '', month = '', year = null }) {
   const { data } = await supabase.auth.getSession();
   const token = data?.session?.access_token;
   if (!token) return { ok: false, reason: 'login', message: '로그인이 필요합니다.' };
@@ -14,7 +17,7 @@ export async function suggestMeaning({ domain, keyword, meaning = '' }) {
     r = await fetch(`${url}/functions/v1/ai-block-suggest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: key },
-      body: JSON.stringify({ domain, keyword, meaning }),
+      body: JSON.stringify({ kind, domain, keyword, meaning, goal, month, year }),
     });
   } catch {
     return { ok: false, reason: 'fail', message: '인터넷 연결을 확인해 주세요.' };

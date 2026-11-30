@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 const src = readFileSync(new URL('../supabase/functions/ai-block-suggest/index.ts', import.meta.url), 'utf8');
 const rules = stripTypeScriptTypes(src.slice(src.indexOf('// @rules-start'), src.indexOf('// @rules-end')));
-const R = new Function(`${rules}; return { DOMAINS, buildPrompt, cleanSuggestions, seoulDay, cleanInput, EXAMPLES, examplesFor };`)();
+const R = new Function(`${rules}; return { DOMAINS, buildPrompt, buildGoalPrompt, buildPlanPrompt, cleanSuggestions, seoulDay, cleanInput, EXAMPLES, examplesFor, KINDS };`)();
 
 test('세 영역 키가 앱(lifeBlocks DOMAINS)과 같다', async () => {
   const { DOMAINS } = await import('../src/utils/lifeBlocks.js');
@@ -38,4 +38,14 @@ test('예시 문장을 그대로 베낀 후보는 버리고, 프롬프트는 베
   assert.doesNotMatch(p, /· 건강:/); // 같은 키워드 예시는 넣지 않는다
   assert.equal(R.examplesFor('건강 관리').length, 2);
   assert.ok(R.examplesFor('독서').every((x) => x.lines.length === 3));
+});
+
+test('② 올해 목표·③ 실천계획: 숫자 허용, 길이 기준 다름, 프롬프트에 기준', () => {
+  assert.deepEqual(R.cleanSuggestions(['주 3회 30분 걷기', '갓생 살기', '짧음'], 'goal'), ['주 3회 30분 걷기']);
+  assert.deepEqual(R.cleanSuggestions(['점심 뒤 15분 걷기', '토요일 아침 장보기'], 'plan'), ['점심 뒤 15분 걷기', '토요일 아침 장보기']);
+  assert.deepEqual(R.cleanSuggestions(['주 3회 30분 걷는 몸'], 'meaning'), []);
+  assert.match(R.buildGoalPrompt('self_dev', '건강', '끝까지 쓰는 몸', 2026), /2026년.*작게 시작/s);
+  assert.match(R.buildGoalPrompt('work_finance', '저축', '', 2026), /건강하게/);
+  assert.match(R.buildPlanPrompt('self_dev', '건강', '주 3회 걷기', '2026-12'), /「주 3회 걷기」.*Thing이 아니라 Action/s);
+  assert.deepEqual(R.KINDS, ['meaning', 'goal', 'plan']);
 });

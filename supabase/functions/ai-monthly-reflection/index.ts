@@ -4,7 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.0-flash';
+const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 구글 종료(2026-11-30 404 확인)
 const PROMPT_VERSION = 'monthly_reflection_v8'; // v1 → v2: 월실천계획 추가, v2 → v3: 계획 분석 강화(실패), v3 → v4: 월실천계획 리뷰 별도 섹션, v4 → v5: 가독성 개선(글머리기호 간격, 번호 중복 방지), v5 → v6: 마크다운 형식 통일(• + → 방식, 숫자 리스트 금지), v6 → v7: 제목 볼드 처리 + 월실천계획 리뷰 줄바꿈 개선, v7 → v8: 클로징 멘트 추가
 
 interface RequestBody {
@@ -125,8 +125,11 @@ serve(async (req) => {
       console.log('Results content:', JSON.stringify(monthlyPlan.results_content, null, 2));
     }
 
+    // 9블록(관심·목표 관리) — 있으면 「실천계획 리뷰」를 블록 기준으로
+    const blockPlan = await collectBlockPlan(supabase, user.id, Number(month_start.slice(0, 4)), month_start.slice(0, 7) + '-01', month_start.slice(0, 7) + '-01');
+
     // AI 프롬프트 생성
-    const prompt = generatePrompt(stats, reflectionsText, monthlyPlan, month_start, month_end, totalDays);
+    const prompt = generatePrompt(stats, reflectionsText, monthlyPlan, month_start, month_end, totalDays, blockPlan);
     
     // 디버깅: 프롬프트 미리보기
     console.log('=== Prompt Preview ===');
@@ -539,8 +542,10 @@ function generatePrompt(
   monthlyPlan: any,
   monthStart: string, 
   monthEnd: string, 
-  totalDays: number
+  totalDays: number,
+  blockPlan: any[] | null = null
 ) {
+  const blockText = blockPlanText(blockPlan);
   let prompt = `다음은 ${monthStart}부터 ${monthEnd}까지의 월간 활동 통계입니다.
 
 ## 월간 통계
@@ -591,6 +596,13 @@ function generatePrompt(
     }
   }
 
+  if (blockText) {
+    prompt += `
+## 내 관심 지도(9블록) — 블록별 올해 목표와 이번 달 실천계획·결과
+${blockText}
+`;
+  }
+
   prompt += `
 ## 일일 성찰 요약
 ${reflectionsText}
@@ -618,7 +630,24 @@ ${reflectionsText}
 
 통계상 부족했던 부분, 일일 성찰에서 반복적으로 나타난 아쉬움을 중심으로 작성해주세요.
 
-${monthlyPlan ? `
+${blockText ? `
+## 4. 관심·목표 리뷰 🧭
+위에서 제공된 "내 관심 지도(9블록)"를 바탕으로, 이번 달 실천계획이나 결과가 있는 블록마다 다음 형식으로 리뷰해주세요(빈 블록은 건너뛰고, 마지막에 한 줄로 "이번 달 손대지 못한 블록"을 짚어 주세요):
+
+### [영역 · 키워드]
+
+**📋 계획**
+→ [이번 달 실천계획 요약]
+
+**✅ 결과**
+→ [결과 요약. 결과가 비어 있으면 일일 성찰·통계에서 드러난 실행 흔적으로 짐작하고 짐작이라고 밝히기]
+
+**💡 평가**
+→ 그 블록의 올해 목표에 비추어 이번 달 실행이 어땠는지, 다음 달 한 걸음
+
+### 종합 평가
+블록 전체를 보며 이번 달 관심이 어디에 쏠렸고 어디가 비었는지, 주요 방해 요인을 분석해주세요.
+` : monthlyPlan ? `
 ## 4. 월실천계획 리뷰 📊
 위에서 제공된 "이번 달 실천계획"과 "월말 결과"를 바탕으로 영역별 분석을 해주세요.
 
@@ -660,7 +689,7 @@ ${monthlyPlan ? `
 ` : `
 ## 4. 월실천계획 리뷰 📊
 이번 달에는 월실천계획이 등록되지 않았습니다.
-다음 달에는 목표 관리 탭에서 구체적인 실천계획을 세워보세요.
+다음 달에는 계획 › 관심·목표 관리에서 블록마다 이번 달 실천계획을 세워보세요.
 명확한 계획은 목표 달성의 첫걸음입니다.
 `}
 
@@ -670,7 +699,7 @@ ${monthlyPlan ? `
 • **제안 제목**
 → 구체적인 실행 방법 및 세부 내용
 
-${monthlyPlan ? '미완료된 계획이 있다면 다음 달 실행 방안을 제안해주세요.' : '월실천계획을 세우는 것도 포함해서 제안해주세요.'}
+${blockText || monthlyPlan ? '미완료된 계획이 있다면 다음 달 실행 방안을 제안해주세요.' : '월실천계획을 세우는 것도 포함해서 제안해주세요.'}
 
 ---
 
@@ -695,10 +724,54 @@ ${monthlyPlan ? '미완료된 계획이 있다면 다음 달 실행 방안을 �
   
   • **다음 항목 제목**
   → 상세 설명 내용...
-${monthlyPlan ? '- 4번 섹션에서는 반드시 위에 제공된 월실천계획 데이터를 참고하여 작성하세요.' : ''}`;
+${blockText ? '- 4번 섹션에서는 반드시 위에 제공된 9블록 데이터를 참고하여 블록별로 작성하세요.' : monthlyPlan ? '- 4번 섹션에서는 반드시 위에 제공된 월실천계획 데이터를 참고하여 작성하세요.' : ''}`;
 
   return prompt;
 }
 
+// ━━━━━━━━━━━━━━ 9블록(관심·목표 관리) 읽기 — 인생관리 2.0 (2026-11-30)
+// 블록 → 올해 목표 → 월 실천계획(결과). 표가 아직 없거나 비면 null — 예전 방식(연간 목표 3칸·월간 계획)만 쓴다
+const BLOCK_DOMAINS: Array<[string, string]> = [['self_dev', '자기계발'], ['relationship', '가족·관계'], ['work_finance', '업무·재정']];
+const GOAL_STATUS_KO: Record<string, string> = { in_progress: '진행 중', done: '이룸', dropped: '바꿈' };
 
+async function collectBlockPlan(supabase: any, userId: string, year: number, monthFrom: string, monthTo: string) {
+  try {
+    const { data: blocks, error } = await supabase.from('life_blocks')
+      .select('id, domain, position, keyword, meaning').eq('user_id', userId).eq('status', 'active');
+    if (error || !blocks?.length) return null;
+    const [{ data: goals }, { data: plans }] = await Promise.all([
+      supabase.from('block_goals').select('block_id, goal, status, created_at').eq('user_id', userId).eq('year', year),
+      supabase.from('block_monthly_plans').select('block_id, month_start, plan_text, result_text')
+        .eq('user_id', userId).gte('month_start', monthFrom).lte('month_start', monthTo).order('month_start', { ascending: true }),
+    ]);
+    const order = (d: string) => BLOCK_DOMAINS.findIndex(([k]) => k === d);
+    return blocks
+      .sort((a: any, b: any) => order(a.domain) - order(b.domain) || a.position - b.position)
+      .map((b: any) => ({
+        domain: BLOCK_DOMAINS.find(([k]) => k === b.domain)?.[1] || b.domain,
+        keyword: b.keyword,
+        meaning: b.meaning || '',
+        goals: (goals || []).filter((g: any) => g.block_id === b.id)
+          .sort((x: any, y: any) => String(x.created_at).localeCompare(String(y.created_at)))
+          .map((g: any) => `${g.goal} (${GOAL_STATUS_KO[g.status] || g.status})`),
+        plans: (plans || []).filter((p: any) => p.block_id === b.id && (p.plan_text || p.result_text))
+          .map((p: any) => ({ month: String(p.month_start).slice(0, 7), plan: p.plan_text || '', result: p.result_text || '' })),
+      }));
+  } catch (e) {
+    console.warn('[9블록 읽기 실패 — 예전 방식만 사용]', e);
+    return null;
+  }
+}
 
+/** 9블록 → 프롬프트용 글 */
+function blockPlanText(bp: any[] | null, { withMonths = true } = {}) {
+  if (!bp?.length) return '';
+  return bp.map((b) => {
+    const lines = [`### ${b.domain} · ${b.keyword}${b.meaning ? ` — ${b.meaning}` : ''}`];
+    lines.push(`- 올해 목표: ${b.goals.length ? b.goals.join(' / ') : '(아직 없음)'}`);
+    if (withMonths) for (const p of b.plans) {
+      lines.push(`- ${p.month} 실천계획: ${p.plan || '(없음)'}${p.result ? ` | 결과: ${p.result}` : ''}`);
+    }
+    return lines.join('\n');
+  }).join('\n\n');
+}

@@ -4,7 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.0-flash';
+const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 구글 종료(2026-11-30 404 확인)
 const PROMPT_VERSION = 'yearly_reflection_v4';
 
 interface RequestBody {
@@ -129,12 +129,16 @@ serve(async (req) => {
     // 월별 목표/결과 요약 생성
     const monthlySummary = formatMonthlyPlansSummary(monthlyPlans || []);
 
+    // 9블록(관심·목표 관리): 블록별 올해 목표와 달마다 실천계획
+    const blockPlan = await collectBlockPlan(supabase, user.id, year, yearStart, yearEnd);
+
     // AI 프롬프트 생성
     const prompt = generatePrompt(
       yearlyStats,
       yearlyGoals,
       monthlySummary,
-      year
+      year,
+      blockPlan
     );
 
     // Gemini API 호출
@@ -533,21 +537,27 @@ function generatePrompt(
   stats: any,
   yearlyGoals: any,
   monthlySummary: string,
-  year: number
+  year: number,
+  blockPlan: any[] | null = null
 ) {
   const nextYear = year + 1;
   
-  let goalsText = '연간 목표가 설정되지 않았습니다.';
-  if (yearlyGoals) {
-    goalsText = `
+  let goalsText = '올해 목표가 설정되지 않았습니다.';
+  const legacyGoals = yearlyGoals && (yearlyGoals.self_dev || yearlyGoals.relationship || yearlyGoals.work_finance) ? `
 - 자기계발: ${yearlyGoals.self_dev || '(없음)'}
 - 관계: ${yearlyGoals.relationship || '(없음)'}
-- 업무/재정: ${yearlyGoals.work_finance || '(없음)'}`;
+- 업무/재정: ${yearlyGoals.work_finance || '(없음)'}` : '';
+  const blockText = blockPlanText(blockPlan);
+  if (blockText) {
+    // 인생관리 2.0: 9블록 블록마다 올해 목표가 있다. 예전 연간 목표(3칸)가 있으면 참고로 함께
+    goalsText = `내 관심 지도(9블록) — 블록별 올해 목표와 달마다 실천계획·결과:\n\n${blockText}${legacyGoals ? `\n\n(9블록 이전에 적은 연간 목표 — 참고)${legacyGoals}` : ''}`;
+  } else if (legacyGoals) {
+    goalsText = legacyGoals;
   }
 
   return `다음은 ${year}년도의 연간 활동 데이터입니다.
 
-## ${year}년 연간 목표
+## ${year}년 올해 목표
 ${goalsText}
 
 ## 연간 통계 요약
@@ -581,7 +591,7 @@ ${year}년 한 해 동안의 전반적인 활동과 성과를 요약해주세요
 
 올해 잘한 점과 성과를 구체적으로 칭찬해주세요:
 
-- **연간 목표 달성**: 설정한 연간 목표 중 어떤 부분을 잘 실행했는지 구체적으로 언급하세요.
+- **올해 목표 달성**: 설정한 올해 목표 중 어떤 부분을 잘 실행했는지 구체적으로 언급하세요.
 - **월별 실천계획 성과**: 월별로 꾸준히 실천한 점들을 인정하고 긍정적으로 평가하세요.
 - **습관 형성**: 루틴 실천율을 바탕으로 잘 정착된 습관들을 칭찬하세요.
 
@@ -593,7 +603,7 @@ ${year}년 한 해 동안의 전반적인 활동과 성과를 요약해주세요
 
 ### 목표 달성 분석
 
-연간 목표 중 미달성 영역을 분석하고, 각각에 대해 다음과 같은 구체적 개선 방법을 제시하세요:
+올해 목표 중 미달성 영역을 분석하고, 각각에 대해 다음과 같은 구체적 개선 방법을 제시하세요:
 
 #### 우선순위 재조정
 - 설명: 너무 많은 목표 대신 핵심 2-3개에 집중
@@ -664,4 +674,49 @@ ${year}년의 경험이 ${nextYear}년의 밑거름이 된다는 점을 강조�
 `;
 }
 
+// ━━━━━━━━━━━━━━ 9블록(관심·목표 관리) 읽기 — 인생관리 2.0 (2026-11-30)
+// 블록 → 올해 목표 → 월 실천계획(결과). 표가 아직 없거나 비면 null — 예전 방식(연간 목표 3칸·월간 계획)만 쓴다
+const BLOCK_DOMAINS: Array<[string, string]> = [['self_dev', '자기계발'], ['relationship', '가족·관계'], ['work_finance', '업무·재정']];
+const GOAL_STATUS_KO: Record<string, string> = { in_progress: '진행 중', done: '이룸', dropped: '바꿈' };
 
+async function collectBlockPlan(supabase: any, userId: string, year: number, monthFrom: string, monthTo: string) {
+  try {
+    const { data: blocks, error } = await supabase.from('life_blocks')
+      .select('id, domain, position, keyword, meaning').eq('user_id', userId).eq('status', 'active');
+    if (error || !blocks?.length) return null;
+    const [{ data: goals }, { data: plans }] = await Promise.all([
+      supabase.from('block_goals').select('block_id, goal, status, created_at').eq('user_id', userId).eq('year', year),
+      supabase.from('block_monthly_plans').select('block_id, month_start, plan_text, result_text')
+        .eq('user_id', userId).gte('month_start', monthFrom).lte('month_start', monthTo).order('month_start', { ascending: true }),
+    ]);
+    const order = (d: string) => BLOCK_DOMAINS.findIndex(([k]) => k === d);
+    return blocks
+      .sort((a: any, b: any) => order(a.domain) - order(b.domain) || a.position - b.position)
+      .map((b: any) => ({
+        domain: BLOCK_DOMAINS.find(([k]) => k === b.domain)?.[1] || b.domain,
+        keyword: b.keyword,
+        meaning: b.meaning || '',
+        goals: (goals || []).filter((g: any) => g.block_id === b.id)
+          .sort((x: any, y: any) => String(x.created_at).localeCompare(String(y.created_at)))
+          .map((g: any) => `${g.goal} (${GOAL_STATUS_KO[g.status] || g.status})`),
+        plans: (plans || []).filter((p: any) => p.block_id === b.id && (p.plan_text || p.result_text))
+          .map((p: any) => ({ month: String(p.month_start).slice(0, 7), plan: p.plan_text || '', result: p.result_text || '' })),
+      }));
+  } catch (e) {
+    console.warn('[9블록 읽기 실패 — 예전 방식만 사용]', e);
+    return null;
+  }
+}
+
+/** 9블록 → 프롬프트용 글 */
+function blockPlanText(bp: any[] | null, { withMonths = true } = {}) {
+  if (!bp?.length) return '';
+  return bp.map((b) => {
+    const lines = [`### ${b.domain} · ${b.keyword}${b.meaning ? ` — ${b.meaning}` : ''}`];
+    lines.push(`- 올해 목표: ${b.goals.length ? b.goals.join(' / ') : '(아직 없음)'}`);
+    if (withMonths) for (const p of b.plans) {
+      lines.push(`- ${p.month} 실천계획: ${p.plan || '(없음)'}${p.result ? ` | 결과: ${p.result}` : ''}`);
+    }
+    return lines.join('\n');
+  }).join('\n\n');
+}
