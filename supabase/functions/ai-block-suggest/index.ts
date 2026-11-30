@@ -7,8 +7,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.0-flash';
-const PROMPT_VERSION = 'block_meaning_v1';
+const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 내려감(2026-11-30 404 확인)
+const PROMPT_VERSION = 'block_meaning_v3';
 const DAILY_LIMIT = 10;
 
 const corsHeaders = {
@@ -26,6 +26,18 @@ const DOMAINS = {
   relationship: { label: '가족·관계', q: '후회하지 않으려면, 나는 누구와 어떤 추억을 쌓아야 하는가?' },
   work_finance: { label: '업무·재정', q: '일과 돈에서 궁극적으로 원하는 모습은 무엇인가?' },
 };
+// 프롬프트에 넣는 결 예시(세중 회신). 모델이 그대로 베끼면 걸러 낸다
+const EXAMPLE_SETS = [
+  { domain: '자기계발', keyword: '건강', lines: ['오후에도 지치지 않고 하루를 끝까지 쓰는 몸', '하고 싶은 일을 몸 때문에 미루지 않도록', '오래도록 내 발로 걷고 싶은 곳에 가는 나'] },
+  { domain: '가족·관계', keyword: '벚꽃 사진', lines: ['해마다 한 장씩 쌓이는 우리 가족의 기록', '지나고 나서 꺼내 볼 봄날이 남도록', '가족과 같은 자리에서 맞는 해마다의 봄'] },
+  { domain: '업무·재정', keyword: '저축', lines: ['돈 걱정 대신 하고 싶은 일을 고를 수 있는 여유', '건강한 재정으로 흔들리지 않는 일상을 지키기 위해', '가족과 나에게 숨 쉴 틈을 주는 든든함'] },
+];
+const EXAMPLES = EXAMPLE_SETS.flatMap((x) => x.lines);
+/** 사용자 키워드와 겹치지 않는 결 예시 두 묶음 — 같은 키워드면 모델이 예시를 베낀다(2026-11-30 실측) */
+function examplesFor(keyword: string) {
+  const k = keyword.replace(/\s/g, '');
+  return EXAMPLE_SETS.filter((x) => !k.includes(x.keyword.replace(/\s/g, '')) && !x.keyword.replace(/\s/g, '').includes(k)).slice(0, 2);
+}
 const BANNED = ['갓생', '미라클모닝', '최적화', '챌린지', '시간 관리', '시간관리', '뒤처지', '도태', '살아남', '완벽한', '최고의', '점수', '달성률', '순위', '부자', '대박', '경제적 자유'];
 
 function cleanInput(s: unknown, max: number) {
@@ -49,8 +61,8 @@ function buildPrompt(domain: string, keyword: string, meaning: string) {
 - 신앙 어휘는 키워드에 있을 때만 그 말을 따른다.
 - 훈계·설교 톤, 영어, 이모지, 느낌표 금지.
 
-예시(자기계발 · 건강): ["오후에도 지치지 않고 하루를 끝까지 쓰는 몸", "하고 싶은 일을 몸 때문에 미루지 않도록", "오래도록 내 발로 걷고 싶은 곳에 가는 나"]
-예시(가족·관계 · 벚꽃 사진): ["해마다 한 장씩 쌓이는 우리 가족의 기록", "지나고 나서 꺼내 볼 봄날이 남도록", "가족과 같은 자리에서 맞는 해마다의 봄"]
+결 예시(다른 키워드의 예 — 문장을 가져다 쓰지 말고 결만 참고해, 「${keyword}」로 새로 쓴다):
+${examplesFor(keyword).map((x) => `- ${x.domain} · ${x.keyword}: ${JSON.stringify(x.lines)}`).join('\n')}
 
 JSON 배열(문자열 3개)로만 답한다.`;
 }
@@ -71,7 +83,7 @@ function cleanSuggestions(raw: unknown) {
     if (/\d/.test(s)) continue;
     if (BANNED.some((w) => s.includes(w))) continue;
     if (/[!🀀-🫿]/u.test(s)) continue;
-    if (seen.has(s)) continue;
+    if (seen.has(s) || EXAMPLES.includes(s)) continue;
     seen.add(s); out.push(s);
     if (out.length === 3) break;
   }

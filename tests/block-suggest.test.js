@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 const src = readFileSync(new URL('../supabase/functions/ai-block-suggest/index.ts', import.meta.url), 'utf8');
 const rules = stripTypeScriptTypes(src.slice(src.indexOf('// @rules-start'), src.indexOf('// @rules-end')));
-const R = new Function(`${rules}; return { DOMAINS, buildPrompt, cleanSuggestions, seoulDay, cleanInput };`)();
+const R = new Function(`${rules}; return { DOMAINS, buildPrompt, cleanSuggestions, seoulDay, cleanInput, EXAMPLES, examplesFor };`)();
 
 test('세 영역 키가 앱(lifeBlocks DOMAINS)과 같다', async () => {
   const { DOMAINS } = await import('../src/utils/lifeBlocks.js');
@@ -29,4 +29,13 @@ test('cleanSuggestions: 3개까지, 숫자·금지어·중복·꾸밈 제거', (
 test('하루 열쇠는 서울 날짜', () => {
   assert.equal(R.seoulDay(new Date('2026-11-30T15:30:00Z')), '2026-12-01');
   assert.equal(R.cleanInput('  건강   관리 ', 40), '건강 관리');
+});
+
+test('예시 문장을 그대로 베낀 후보는 버리고, 프롬프트는 베끼지 말라고 한다', () => {
+  assert.deepEqual(R.cleanSuggestions([R.EXAMPLES[0], '아침마다 가볍게 일어나는 몸', R.EXAMPLES[1]]), ['아침마다 가볍게 일어나는 몸']);
+  const p = R.buildPrompt('self_dev', '건강', '');
+  assert.match(p, /가져다 쓰지 말고/);
+  assert.doesNotMatch(p, /· 건강:/); // 같은 키워드 예시는 넣지 않는다
+  assert.equal(R.examplesFor('건강 관리').length, 2);
+  assert.ok(R.examplesFor('독서').every((x) => x.lines.length === 3));
 });
