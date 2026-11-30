@@ -105,3 +105,21 @@ test('formatMonthDay: UTC 저녁은 한국 날짜로 하루 뒤', () => {
   assert.equal(formatMonthDay(null), '');
   assert.equal(formatMonthDay('엉터리'), '');
 });
+
+test('예시 키워드: 영역별, 이미 쓴 키워드는 뺀다(띄어쓰기 무시)', async () => {
+  const { keywordExamples, KEYWORD_EXAMPLES } = await import('../src/utils/lifeBlocks.js');
+  assert.ok(KEYWORD_EXAMPLES.self_dev.includes('건강'));
+  const blocks = [{ status: 'active', keyword: '건강' }, { status: 'active', keyword: '마음돌봄' }, { status: 'released', keyword: '독서' }];
+  const l = keywordExamples('self_dev', blocks);
+  assert.ok(!l.includes('건강') && !l.includes('마음 돌봄'));
+  assert.ok(l.includes('독서')); // 내려놓은 블록 키워드는 다시 고를 수 있다
+  assert.deepEqual(keywordExamples('nope'), []);
+});
+
+test('자리 앞뒤: 1~3 안에서만', async () => {
+  const { neighborPosition } = await import('../src/utils/lifeBlocks.js');
+  assert.equal(neighborPosition(1, -1), null);
+  assert.equal(neighborPosition(1, 1), 2);
+  assert.equal(neighborPosition(3, 1), null);
+  assert.equal(neighborPosition('2', -1), 1);
+});

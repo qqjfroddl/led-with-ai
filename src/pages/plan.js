@@ -13,7 +13,7 @@ import { supabase } from '../config/supabase.js';
 import {
   DOMAINS, PROMPTS, LIMITS, buildGrid, orderedBlocks, hasAnyBlock, currentGoal, goalHistory, planFor,
   monthStartOf, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan, splitByBlock,
-  isRecurringActive, describeRepeat, formatMonthDay,
+  isRecurringActive, describeRepeat, formatMonthDay, keywordExamples, neighborPosition,
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
@@ -146,6 +146,7 @@ async function run(action, okMsg) {
 function saveErrorMessage(e) {
   const msg = String(e?.cause?.message || e?.message || '');
   if (/duplicate|unique/i.test(msg)) return '이미 그 자리에 블록이 있거나, 진행 중인 목표가 있습니다. 화면을 새로 불러왔어요.';
+  if (/move_life_block|PGRST202/i.test(msg)) return '자리 옮기기는 아직 준비 중입니다. 잠시 뒤 다시 시도해 주세요.';
   if (/row-level security|permission/i.test(msg)) return '저장 권한이 없습니다. 승인 기간을 확인해 주세요.';
   return '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
@@ -230,9 +231,21 @@ function firstUseHtml() {
     </section>
     <form class="plan-card" id="plan-first-form" data-form="first">
       <h2 class="plan-card-title">내 관심 지도</h2>
+      <div class="plan-kw-help">
+        <p class="plan-card-sub">떠오르지 않으면 예시를 눌러 보세요. 그 영역의 빈 칸에 들어갑니다. 넣은 뒤 내 말로 고쳐도 됩니다.</p>
+        ${DOMAINS.map((d) => `<div class="plan-kw-help-row"><b>${d.label}</b>${kwExamplesHtml(d.key)}</div>`).join('')}
+      </div>
       <div class="plan-map">${rows}</div>
       <div class="plan-actions"><button type="submit" class="plan-btn">지도 저장</button></div>
     </form>`;
+}
+
+/** 예시 키워드 칩 — 누르면 키워드 칸에 들어간다. 처음 채우기 어려운 사람용(2026-11-30 소장님 피드백) */
+function kwExamplesHtml(domain, blocks = []) {
+  const list = keywordExamples(domain, blocks);
+  if (!list.length) return '';
+  return `<div class="plan-kw-ex" data-domain="${domain}"><span class="plan-kw-ex-l">예시</span>${list.map((k) =>
+    `<button type="button" class="plan-kw-chip" data-act="kw-pick" data-domain="${domain}" data-text="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
 }
 
 function firstPlaceholder(domain, p) {
@@ -342,7 +355,13 @@ function detailHtml() {
       ${pickerHtml('recurring', b.id, recFree.map((t) => [t.id, t.title]))}
     </section>
     <div class="plan-dfoot">
-      <button type="button" class="plan-link" data-act="block-edit">블록 고치기</button>
+      <span class="plan-dfoot-l">
+        <button type="button" class="plan-link" data-act="block-edit">블록 고치기</button>
+        <span class="plan-move" role="group" aria-label="같은 영역 안에서 자리 옮기기">
+          <button type="button" class="plan-move-btn" data-act="block-move" data-delta="-1" ${neighborPosition(b.position, -1) ? '' : 'disabled'} aria-label="앞 칸으로">‹ 앞으로</button>
+          <button type="button" class="plan-move-btn" data-act="block-move" data-delta="1" ${neighborPosition(b.position, 1) ? '' : 'disabled'} aria-label="뒤 칸으로">뒤로 ›</button>
+        </span>
+      </span>
       <button type="button" class="plan-link is-danger" data-act="block-release">내려놓기</button>
     </div>`;
 }
@@ -389,6 +408,7 @@ function newBlockFormHtml({ domain, position }) {
     <button type="button" class="plan-close" data-act="close" aria-label="닫기">닫기</button></div>
     <form data-form="new-block" data-domain="${domain}" data-pos="${position}" class="plan-form">
       <input name="keyword" maxlength="${LIMITS.keyword}" placeholder="${esc(firstPlaceholder(domain, position))}" aria-label="키워드" required autocomplete="off">
+      ${kwExamplesHtml(domain, S.data.blocks)}
       <input name="meaning" maxlength="${LIMITS.meaning}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄" autocomplete="off">
     ${aiHostHtml('meaning', '키워드를 적고 누르면 한 줄 후보 3개를 드립니다')}
       <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="close">취소</button><button type="submit" class="plan-btn">블록 만들기</button></div>
@@ -523,6 +543,8 @@ function onClick(e) {
     focusDetail();
   } else if (act === 'goal-close') { S.editing = `goal-close:${t.dataset.status}`; renderBody(); focusDetail(); }
   else if (act === 'block-release') releaseSelected();
+  else if (act === 'block-move') moveSelected(Number(t.dataset.delta));
+  else if (act === 'kw-pick') pickKeyword(t);
   else if (act === 'ai-suggest') aiSuggest(t);
   else if (act === 'ai-pick') {
     const form = t.closest('form');
@@ -633,6 +655,36 @@ async function submitPlan(form) {
   const p = cleanPlan(form.plan.value);
   if (!p.ok) return toast(p.message, 'warn');
   await run(() => repo.savePlan(S.profile.id, { blockId: S.selected, monthStart: S.month, planText: p.value }), p.value ? '실천계획을 저장했습니다' : '이번 달은 쉬어 가는 블록으로 두었습니다');
+}
+
+/** 예시 키워드 넣기 — 새 블록 폼은 키워드 칸에, 첫 지도 폼은 그 영역의 첫 빈 칸에 */
+function pickKeyword(chip) {
+  const form = chip.closest('form');
+  if (!form) return;
+  const text = chip.dataset.text;
+  if (form.dataset.form === 'new-block') {
+    form.keyword.value = text;
+    form.querySelectorAll('[data-act="kw-pick"]').forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+    form.meaning.focus();
+    return;
+  }
+  const domain = chip.dataset.domain;
+  const inputs = [1, 2, 3].map((p) => form.elements[`kw-${domain}-${p}`]).filter(Boolean);
+  if (inputs.some((i) => i.value.trim() === text)) return;
+  const empty = inputs.find((i) => !i.value.trim());
+  if (!empty) return toast('이 영역 세 칸이 다 찼어요. 바꾸려면 칸의 글자를 지우고 눌러 주세요.', 'warn');
+  empty.value = text;
+  chip.setAttribute('aria-pressed', 'true');
+  empty.focus();
+}
+
+/** 같은 영역 안에서 한 칸 앞·뒤로 — 그 자리에 블록이 있으면 맞바꾼다 */
+async function moveSelected(delta) {
+  const b = S.data.blocks.find((x) => x.id === S.selected);
+  const to = b && neighborPosition(b.position, delta);
+  if (!to) return;
+  await run(() => repo.moveBlock(b.id, to), '자리를 옮겼습니다');
+  document.querySelector(`.plan-move-btn[data-delta="${delta}"]:not(:disabled)`)?.focus();
 }
 
 async function releaseSelected() {

@@ -17,6 +17,26 @@ export const PROMPTS = {
   goal: '이 블록에서 올해 정말 집중할 것 하나는?',
 };
 
+// 처음 칸을 채우기 어려운 사람을 위한 예시 키워드 — 눌러서 바로 넣는다(2026-11-30 소장님 피드백)
+// 세중 기준: 신앙·가족 구성은 사용자가 먼저 꺼낼 때만 → 예시는 누구에게나 열린 말로
+export const KEYWORD_EXAMPLES = {
+  self_dev: ['건강', '운동', '독서', '글쓰기', '외국어', '마음 돌봄', '새로운 배움', '취미'],
+  relationship: ['가족', '부모님', '아이', '부부', '친구', '동료', '이웃·공동체', '나눔'],
+  work_finance: ['지금 하는 일', '전문성', '커리어', '새로운 도전', '저축', '돈 관리', '투자 공부', '노후 준비'],
+};
+const normKw = (s) => String(s ?? '').replace(/\s/g, '').toLowerCase();
+/** 영역의 예시 키워드 중 이미 쓴 키워드(모든 영역의 사용 중 블록)는 뺀다 */
+export function keywordExamples(domain, blocks = []) {
+  const used = new Set(blocks.filter((b) => b.status === 'active').map((b) => normKw(b.keyword)));
+  return (KEYWORD_EXAMPLES[domain] || []).filter((k) => !used.has(normKw(k)));
+}
+
+/** 같은 영역 안에서 한 칸 앞(-1)·뒤(+1) 자리. 끝이면 null */
+export function neighborPosition(position, delta) {
+  const p = Number(position) + delta;
+  return p >= 1 && p <= SLOTS_PER_DOMAIN ? p : null;
+}
+
 const isDomain = (key) => DOMAINS.some((d) => d.key === key);
 
 /** 사용 중 블록을 영역별 3칸 격자로. 빈 칸은 null */

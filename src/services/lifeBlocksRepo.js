@@ -70,6 +70,13 @@ export async function updateBlock(userId, id, { keyword, meaning }) {
     .then(must('블록 고치기'));
 }
 
+/** 블록 자리 옮기기(같은 영역 1~3) — 차 있으면 맞바꾼다. 한 트랜잭션이어야 해서 DB 함수로(supabase/add_move_life_block.sql) */
+// 본인 확인은 함수 안에서 auth.uid()로 한다(SECURITY INVOKER라 RLS도 그대로)
+export async function moveBlock(id, position) {
+  return supabase.rpc('move_life_block', { p_block_id: id, p_position: position })
+    .then(must('블록 자리 옮기기'));
+}
+
 /** 블록 내려놓기 — 지우지 않고 이력으로 남긴다. 걸려 있던 프로젝트·반복업무는 그대로 두고 지도에서만 빠진다 */
 export async function releaseBlock(userId, id) {
   return supabase.from('life_blocks').update({ status: 'released', released_at: new Date().toISOString() })
