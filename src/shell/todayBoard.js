@@ -1,6 +1,6 @@
 // 오늘 화면 카드 배치(꾸미기): 순서·왼쪽/오른쪽/한 줄 전체·숨김·처음 접기·끌어서 옮기기.
 // 카드 DOM을 그대로 옮긴다(이벤트가 붙은 요소를 다시 그리지 않음) — today.js의 기존 동작이 그대로 산다.
-import { layoutSegments, placeCard, effectiveCols, MOBILE_2COL_MIN, DESKTOP_MIN } from './lookPrefs.js';
+import { layoutSegments, placeCard, effectiveCols, clampSplit, setLook, MOBILE_2COL_MIN, DESKTOP_MIN } from './lookPrefs.js';
 import { getLook, updateLook } from './shell.js';
 
 export const CARD_SECTIONS = {
@@ -32,6 +32,7 @@ export function arrangeToday({ firstPaint = false } = {}) {
   const n = effectiveCols(look, window.innerWidth);
   const segs = layoutSegments(look, { cols: n });
   board.classList.toggle('is-2col', n === 2);
+  board.style.setProperty('--split', String(look.split)); // 왼쪽 줄 폭(%)
   // 카드를 잠깐 보드 밖으로 빼 두고(이벤트가 붙은 DOM 그대로) 칸을 새로 짠 뒤 다시 넣는다
   const park = document.createDocumentFragment();
   for (const ref of Object.values(CARD_SECTIONS)) { const el = document.getElementById(ref.section); if (el) park.appendChild(el); }
@@ -62,6 +63,7 @@ export function arrangeToday({ firstPaint = false } = {}) {
     }
     if (n === 1 || !seg.R.length) wrap.lastChild.hidden = true; // 오른쪽 줄이 비면 왼쪽이 한 줄을 다 쓴다
     if (n === 2 && !seg.R.length) wrap.classList.add('is-solo');
+    if (n === 2 && seg.R.length && seg.L.length) wrap.appendChild(splitHandle(look.split));
     board.appendChild(wrap);
   }
   // 숨긴 카드는 보드 밖(맨 끝)으로 빼서 감춘다 — 지우지 않으므로 다시 켜면 그대로 돌아온다
@@ -79,7 +81,59 @@ export function arrangeToday({ firstPaint = false } = {}) {
     breakQueries().forEach((q) => q.addEventListener?.('change', () => arrangeToday())); // 가로↔세로 회전 포함
     document.addEventListener('pointerdown', onGripDown);
     document.addEventListener('click', onJumpClick);
+    document.addEventListener('pointerdown', onSplitDown);
+    document.addEventListener('keydown', onSplitKey);
+    document.addEventListener('dblclick', (e) => { if (e.target.closest?.('.tb-split')) updateLook(setLook(getLook(), 'split', 50)); });
   }
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 두 줄 폭 나누기: 가운데 경계를 끌기 · ←→ 키 · 두 번 누르면 반반
+function splitHandle(v) {
+  const h = document.createElement('div');
+  h.className = 'tb-split';
+  h.tabIndex = 0;
+  h.setAttribute('role', 'separator');
+  h.setAttribute('aria-orientation', 'vertical');
+  h.setAttribute('aria-label', '왼쪽·오른쪽 폭 조절(← → 키, 두 번 누르면 반반)');
+  h.setAttribute('aria-valuemin', '30');
+  h.setAttribute('aria-valuemax', '70');
+  h.setAttribute('aria-valuenow', String(v));
+  h.title = '끌어서 폭 조절 · 두 번 누르면 반반';
+  return h;
+}
+
+function onSplitDown(e) {
+  const h = e.target.closest?.('.tb-split');
+  if (!h || e.button > 0) return;
+  e.preventDefault();
+  const wrap = h.closest('.today-cols');
+  const board = document.getElementById('today-board');
+  const gap = parseFloat(getComputedStyle(wrap).columnGap) || 20;
+  const rect = wrap.getBoundingClientRect();
+  const root = document.documentElement;
+  root.classList.add('is-split-resizing');
+  h.setPointerCapture?.(e.pointerId);
+  let v = getLook().split;
+  const move = (ev) => {
+    v = clampSplit(((ev.clientX - rect.left - gap / 2) / (rect.width - gap)) * 100);
+    board.style.setProperty('--split', String(v)); // 끄는 동안은 화면만 — 손을 뗄 때 한 번 저장
+    board.querySelectorAll('.tb-split').forEach((x) => x.setAttribute('aria-valuenow', String(v)));
+  };
+  const up = () => {
+    h.removeEventListener('pointermove', move);
+    root.classList.remove('is-split-resizing');
+    if (v !== getLook().split) updateLook(setLook(getLook(), 'split', v));
+  };
+  h.addEventListener('pointermove', move);
+  h.addEventListener('pointerup', up, { once: true });
+  h.addEventListener('pointercancel', up, { once: true });
+}
+
+function onSplitKey(e) {
+  if (!e.target.closest?.('.tb-split') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  updateLook(setLook(getLook(), 'split', getLook().split + (e.key === 'ArrowRight' ? 5 : -5)));
+  document.querySelector('.tb-split')?.focus();
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 헤더의 카드 바로가기(루틴·할일·성찰…) — 화면에 놓인 순서대로, 꺼 둔 카드는 빼고

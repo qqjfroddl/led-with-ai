@@ -44,7 +44,8 @@ export const DEFAULT_LOOK = Object.freeze({
   cols: 2,           // 컴퓨터(폭 900px 이상) 오늘 화면 칸 수(1|2)
   timerPlay: true,
   sideW: 216,        // 사이드바 폭(px, 160~320) — 경계를 끌어서 조절
-  sideMin: false,    // 사이드바 접기(아이콘만)   // 할일·루틴 옆 ▶(집중 타이머 팝업) — 타이머 카드와 따로 켜고 끈다(2026-11-30 소장님 피드백)
+  sideMin: false,    // 사이드바 접기(아이콘만)
+  split: 50,         // 두 줄 배치에서 왼쪽 줄 폭(%, 30~70) — 2026-11-30 소장님 피드백   // 할일·루틴 옆 ▶(집중 타이머 팝업) — 타이머 카드와 따로 켜고 끈다(2026-11-30 소장님 피드백)
   mcols: 2,          // 스마트폰·태블릿이 넓을 때(폰 가로 화면·태블릿, 폭 740~899px) 칸 수(1|2) — 2026-11-29 소장님 요청
                      // 폭 740px 미만(폰 세로·폴더블)은 한 칸이 너무 좁아 늘 1칸
   cards: [
@@ -66,6 +67,10 @@ export const COL_LABEL = { L: '왼쪽', R: '오른쪽', W: '한 줄 전체' };
 export const SIDE_MIN = 160;
 export const SIDE_MAX = 320;
 export const SIDE_DEFAULT = 216;
+/** 두 줄 배치에서 왼쪽 줄 폭(%) — 가운데 경계를 끌어서 조절. 30~70 */
+export const SPLIT_MIN = 30;
+export const SPLIT_MAX = 70;
+export const clampSplit = (v) => Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, Math.round(Number(v) || 50)));
 export const clampSide = (w) => Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.round(Number(w) || SIDE_DEFAULT)));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -85,6 +90,7 @@ export function normalizeLook(raw) {
     timerPlay: raw.timerPlay !== false,
     sideW: clampSide(raw.sideW ?? d.sideW),
     sideMin: raw.sideMin === true,
+    split: clampSplit(raw.split ?? d.split),
     cards: [],
   };
   const known = new Set(CARDS.map((c) => c.id));

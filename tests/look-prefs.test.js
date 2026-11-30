@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_LOOK, normalizeLook, readLook, saveLook, setLook, setCard, moveCard, layoutCards, accentVars, LOOK_KEY, effectiveCols,
-  layoutSegments, placeCard, clampSide,
+  layoutSegments, placeCard, clampSide, clampSplit,
 } from '../src/shell/lookPrefs.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
@@ -143,4 +143,12 @@ test('사이드바 폭·접기', () => {
   assert.equal(normalizeLook({ sideW: 10 }).sideW, 160);
   assert.equal(clampSide('abc'), 216);
   assert.equal(normalizeLook({ sideMin: true }).sideMin, true);
+});
+
+test('두 줄 폭 나누기: 30~70%, 기본 50', () => {
+  assert.equal(normalizeLook(null).split, 50);
+  assert.equal(normalizeLook({ split: 90 }).split, 70);
+  assert.equal(normalizeLook({ split: 5 }).split, 30);
+  assert.equal(clampSplit('x'), 50);
+  assert.equal(normalizeLook({ split: 61.6 }).split, 62);
 });

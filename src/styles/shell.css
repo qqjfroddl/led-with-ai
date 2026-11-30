@@ -189,7 +189,13 @@ html[data-bigdate="1"] .date-display-btn #date-display-text { font-size: 1.2rem;
    보드 = 위에서 아래로 「한 줄 전체」(.today-wide)와 「두 줄」(.today-cols > .today-col L·R)이 번갈아 놓인다 */
 .today-board { position: relative; display: flex; flex-direction: column; }
 .today-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.25rem; align-items: start; }
-.today-board.is-2col .today-cols:not(.is-solo) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.today-board.is-2col .today-cols:not(.is-solo) { position: relative; grid-template-columns: minmax(0, calc((100% - 1.25rem) * var(--split, 50) / 100)) minmax(0, 1fr); }
+/* 두 줄 사이 경계: 마우스를 올리면 선이 보이고, 끌면 폭이 바뀐다 */
+.tb-split { position: absolute; top: 0; bottom: 1.25rem; left: calc((100% - 1.25rem) * var(--split, 50) / 100); width: 1.25rem; cursor: col-resize; touch-action: none; z-index: 4; }
+.tb-split::after { content: ''; position: absolute; top: 8px; bottom: 8px; left: 50%; width: 3px; margin-left: -1.5px; border-radius: 2px; background: transparent; transition: background .15s; }
+.tb-split:hover::after, .tb-split:focus-visible::after, html.is-split-resizing .tb-split::after { background: var(--t-accent-line); }
+.tb-split:focus-visible { outline: none; }
+html.is-split-resizing, html.is-split-resizing * { cursor: col-resize !important; user-select: none !important; }
 .today-col { display: flex; flex-direction: column; min-width: 0; }
 .today-col[hidden] { display: none; }
 .today-col > .card, .today-wide > .card { margin-top: 0 !important; margin-bottom: 1.25rem; }
