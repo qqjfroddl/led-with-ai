@@ -34,3 +34,29 @@ test('블록 → 올해 목표·월 계획 글, 블록 없으면 null', async ()
   assert.equal(await H.collectBlockPlan(fakeSb({}), 'u', 2026, '2026-11-01', '2026-11-01'), null);
   assert.equal(H.blockPlanText(null), '');
 });
+
+// 월간 성찰 AI의 블록 실적 계산이 화면(blockMonthSummary)과 같은 숫자를 내는지
+test('월간 AI 블록 실적 = 화면 숫자', async () => {
+  const src = readFileSync(new URL('../supabase/functions/ai-monthly-reflection/index.ts', import.meta.url), 'utf8');
+  const seg = src.slice(src.indexOf('// ━━━━━━━━━━━━━━ 블록별 이번 달 실적'), src.indexOf('// ━━━━━━━━━━━━━━ 9블록(관심·목표 관리) 읽기'));
+  const S = new Function(`${stripTypeScriptTypes(seg)}; return { blockActivityLines, blockActivityText };`)();
+  const { blockMonthSummary } = await import('../src/utils/blockMonth.js');
+  const m = (id, title, category, extra = {}) => ({ id, title, created_at: '2026-11-01T00:00:00Z', deleted_at: null, schedule: { type: 'monthly', month: '2026-11-01', category, ...extra } });
+  const fx = {
+    routines: [m('r1', '말씀', 'morning', { day_type: 'weekday' }), m('r1b', '말씀', 'morning', { day_type: 'weekday' }), m('r2', '걷기', 'night')],
+    logs: [{ routine_id: 'r1', date: '2026-11-02' }, { routine_id: 'r1b', date: '2026-11-02' }, { routine_id: 'r1', date: '2026-11-03' }, { routine_id: 'r2', date: '2026-11-04' }],
+    settings: [{ slot: 'morning', title: '말씀', block_id: 'B1' }, { slot: 'night', title: '걷기', block_id: 'B1' }],
+    projects: [{ id: 'p1', name: '원고', block_id: 'B2' }],
+    projectTasks: [{ project_id: 'p1', is_done: true, done_at: '2026-11-05T00:00:00Z' }, { project_id: 'p1', is_done: false }],
+    recurring: [{ id: 't1', title: '가계부', block_id: 'B2' }],
+    recurringTodos: [{ recurring_task_id: 't1', date: '2026-11-01', is_done: true }, { recurring_task_id: 't1', date: '2026-11-08', is_done: false }],
+  };
+  const ui = blockMonthSummary({ ...fx, blocks: [{ id: 'B1' }, { id: 'B2' }], monthStart: '2026-11-01', today: '2026-11-10' });
+  const ai = S.blockActivityLines(fx, ['B1', 'B2'], '2026-11-01', '2026-11-30', '2026-11-10');
+  for (const r of ui.get('B1').routines) assert.ok(ai.B1.some((l) => l.includes(`「${r.title}」`) && l.includes(`${r.checks}/${r.due}일`)), `${r.title} ${r.checks}/${r.due} vs ${ai.B1}`);
+  assert.ok(ai.B2.some((l) => l.includes('끝낸 할일 1개') && l.includes('남은 할일 1개')));
+  assert.ok(ai.B2.some((l) => l.includes('「가계부」: 1/2번')));
+  const text = S.blockActivityText([{ id: 'B1', domain: '자기계발', keyword: '영성' }, { id: 'B3', domain: '업무·재정', keyword: '빈 블록' }], ai);
+  assert.match(text, /### 자기계발 · 영성\n- 걸린 루틴 「말씀」\(모닝\): 2\/7일 실천/);
+  assert.ok(!text.includes('빈 블록'));
+});

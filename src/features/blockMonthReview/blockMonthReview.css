@@ -1,0 +1,22 @@
+/* 월간 리뷰 「관심 지도로 본 한 달」 — 테마 토큰(--t-*)만, 영역 색은 9블록과 같게 */
+.bm-card { background: var(--t-surface); border: 1px solid var(--t-line); border-radius: var(--t-radius-lg, 14px); padding: 1.1rem 1.25rem; margin-bottom: 1.5rem; word-break: keep-all; }
+.bm-card [data-domain="self_dev"] { --dc: var(--t-accent2); }
+.bm-card [data-domain="relationship"] { --dc: var(--t-cat-personal); }
+.bm-card [data-domain="work_finance"] { --dc: var(--t-cat-work); }
+.bm-title { margin: 0 0 .25rem; font-size: 1.2rem; font-weight: 800; color: var(--t-text); }
+.bm-sub { margin: 0 0 .9rem; font-size: .84rem; color: var(--t-muted); line-height: 1.5; }
+.bm-sub a { color: var(--t-accent); }
+.bm-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+.bm-col { display: flex; flex-direction: column; gap: .55rem; }
+.bm-dom { margin: 0; padding-left: .55rem; border-left: 4px solid var(--dc); font-size: .9rem; font-weight: 800; color: var(--dc); }
+.bm-block { background: var(--t-bg); border: 1px solid var(--t-line); border-top: 3px solid var(--dc); border-radius: 10px; padding: .7rem .8rem; display: flex; flex-direction: column; gap: .35rem; }
+.bm-block h4 { margin: 0; font-size: .98rem; font-weight: 800; color: var(--dc); }
+.bm-goal { margin: 0; font-size: .78rem; color: var(--t-muted); }
+.bm-goal em { font-style: normal; font-weight: 700; margin-right: .2rem; }
+.bm-plan { margin: 0; font-size: .88rem; color: var(--t-text); white-space: pre-line; line-height: 1.55; }
+.bm-plan.is-none, .bm-none { color: var(--t-muted); font-size: .8rem; margin: 0; }
+.bm-acts { list-style: none; margin: .15rem 0 0; padding: .45rem 0 0; border-top: 1px dashed var(--t-line); display: flex; flex-direction: column; gap: .25rem; }
+.bm-acts li { font-size: .8rem; color: var(--t-text2); display: flex; gap: .35rem; align-items: baseline; }
+.bm-acts b { margin-left: auto; color: var(--t-accent); font-weight: 700; white-space: nowrap; }
+.bm-k { flex: none; font-size: .68rem; color: var(--t-muted); border: 1px solid var(--t-line); border-radius: 999px; padding: 0 .4rem; }
+@media (max-width: 900px) { .bm-cols { grid-template-columns: minmax(0, 1fr); } }

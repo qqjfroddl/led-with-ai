@@ -17,6 +17,7 @@ import {
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
+import { blockMonthSummary, monthRoutines, monthEndOf, SLOT_LABEL, routineKey, routineLine } from '../utils/blockMonth.js';
 
 const INTRO_KEY = 'led-v2-intro-seen';
 const DOMAIN_LABEL = Object.fromEntries(DOMAINS.map((d) => [d.key, d.label]));
@@ -39,7 +40,9 @@ export async function renderPlan() {
     month: monthStartOf(today),
     data: null, taskCounts: new Map(), legacyGoals: null,
     selected: null,          // 선택한 블록 id 또는 빈 칸 {domain, position}
-    editing: null,           // 'block' | 'goal-new' | 'goal-edit' | 'goal-close:done' | 'goal-close:dropped' | 'plan'
+    editing: null,           // 'block' | 'goal-new' | 'goal-edit' | 'goal-close:done' | 'goal-close:dropped'
+    planEdit: null,          // 아래 「이번 달 실천계획」에서 바로 고치는 블록 id
+    activity: null,          // 블록별 그 달 실적(blockMonthSummary) · 루틴 후보 · 루틴 연결
     busy: false, notMigrated: false, loadError: null,
   };
 
@@ -83,6 +86,7 @@ async function reload({ keepSelection = true } = {}) {
     S.loadError = null;
     const projectIds = S.data.projects.map((p) => p.id);
     S.taskCounts = await repo.loadOpenTaskCounts(S.profile.id, projectIds).catch(() => new Map());
+    S.activity = await loadActivity().catch((e) => { console.warn('[plan] 실적', e); return null; });
     S.legacyGoals = await loadLegacyGoals().catch(() => null);
     S.legacyPlan = await loadLegacyPlan().catch(() => null);
   } catch (e) {
@@ -94,6 +98,15 @@ async function reload({ keepSelection = true } = {}) {
   if (!keepSelection) S.selected = null;
   else if (prevSel && typeof prevSel === 'string' && !S.data?.blocks.some((b) => b.id === prevSel)) S.selected = null;
   renderBody();
+}
+
+/** 블록별 그 달 실적(A) — 걸린 루틴 실천일, 프로젝트 끝낸 할일, 반복업무 한 횟수 */
+async function loadActivity() {
+  const raw = await repo.loadMonthActivity(S.profile.id, { monthStart: S.month, monthEnd: monthEndOf(S.month) });
+  const blocks = S.data.blocks.filter((b) => b.status === 'active');
+  const summary = blockMonthSummary({ ...raw, blocks, projects: S.data.projects, recurring: S.data.recurring, monthStart: S.month, today: S.today });
+  const linkOf = new Map(raw.settings.filter((x) => blocks.some((b) => b.id === x.block_id)).map((x) => [routineKey(x.slot, x.title), x.block_id]));
+  return { summary, routines: monthRoutines(raw.routines, S.month), linkOf };
 }
 
 /** 예전 월간 실천계획 글(9블록 이전 방식) — 읽기 전용으로 맨 아래 「예전 기록」에 */
@@ -278,15 +291,9 @@ function filledHtml() {
       </section>
       <aside class="plan-card plan-detail ${S.selected ? 'is-open' : ''}" id="plan-detail" aria-live="polite"${selectedDomainAttr()}>${detailHtml()}</aside>
     </div>
-    <div class="plan-lower">
-      ${monthHtml()}
-      ${unlinkedHtml()}
-    </div>
-    <section class="plan-card plan-routine-note">
-      <h2 class="plan-card-title">월간 데일리 루틴</h2>
-      <p class="plan-card-sub">루틴은 블록과 따로 둡니다. <a href="#/goals">계획 › 루틴 관리</a>에서 정합니다.</p>
-    </section>
-    ${legacyHtml()}`;
+    ${monthHtml()}
+    ${legacyHtml()}
+    ${unlinkedHtml()}`;
 }
 
 function selectedDomainAttr() {
@@ -349,25 +356,10 @@ function detailHtml() {
       ${history.length ? `<ul class="plan-hist">${history.map((h) => `<li><span class="plan-hist-st is-${h.status}">${h.status === 'done' ? '이룸' : '바꿈'}</span><s>${esc(h.goal)}</s><span>${formatMonthDay(h.finished_at, S.profile.timezone || 'Asia/Seoul')}</span></li>`).join('')}</ul>` : ''}
     </section>
     <section class="plan-sec">
-      <h3>${monthLabel(S.month)} 실천계획 ${S.editing !== 'plan' ? '<button type="button" class="plan-link" data-act="plan-edit">고치기</button>' : ''}</h3>
-      ${S.editing === 'plan' ? `
-        <form data-form="plan" class="plan-form">
-          <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="실천계획">${esc(plan?.plan_text || '')}</textarea>
-          ${planExamplesHtml(b, plan?.plan_text)}
-          ${aiHostHtml('plan', '올해 목표에 맞춰 이번 달 행동 후보 3개를 드립니다')}
-          <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
-        </form>` : (plan?.plan_text ? `<div class="plan-plan">${esc(plan.plan_text)}</div>` : '<p class="plan-none">이번 달은 비워 두었습니다</p>')}
+      <h3>${monthLabel(S.month)} 실천계획 <button type="button" class="plan-link" data-act="plan-jump">아래에서 고치기 ↓</button></h3>
+      ${plan?.plan_text ? `<div class="plan-plan">${esc(plan.plan_text)}</div>` : '<p class="plan-none">이번 달은 비워 두었습니다</p>'}
     </section>
-    <section class="plan-sec">
-      <h3>걸린 프로젝트</h3>
-      ${projs.map((p) => linkedRowHtml('project', p, 'folder-kanban', p.name, openTasksLabel(p.id))).join('') || '<p class="plan-none">없음</p>'}
-      ${pickerHtml('project', b.id, projFree.map((p) => [p.id, p.name]))}
-    </section>
-    <section class="plan-sec">
-      <h3>걸린 반복업무</h3>
-      ${recs.map((t) => linkedRowHtml('recurring', t, 'repeat', t.title, `${describeRepeat(t)} · ${CATEGORY_LABEL[t.category] || ''}`)).join('') || '<p class="plan-none">없음</p>'}
-      ${pickerHtml('recurring', b.id, recFree.map((t) => [t.id, t.title]))}
-    </section>
+    ${linkedSectionsHtml(b, projs, recs, projFree, recFree)}
     <div class="plan-dfoot">
       <span class="plan-dfoot-note">이 관심을 더 붙들지 않기로 했다면</span>
       <button type="button" class="plan-link is-danger" data-act="block-release">블록 내려놓기</button>
@@ -423,20 +415,49 @@ function newBlockFormHtml({ domain, position }) {
     </form>`;
 }
 
-function linkedRowHtml(kind, item, icon, title, sub) {
+function linkedRowHtml(kind, item, icon, title, sub, stat = '') {
+  const ids = kind === 'routine' ? `data-slot="${item.slot}" data-title="${esc(item.title)}"` : `data-id="${item.id}"`;
   return `<div class="plan-item">
     <span class="plan-item-ico"><i data-lucide="${icon}" aria-hidden="true"></i></span>
     <div class="plan-item-text"><div class="plan-item-t">${esc(title)}</div><div class="plan-item-s">${esc(sub)}</div></div>
-    <button type="button" class="plan-link" data-act="unlink" data-kind="${kind}" data-id="${item.id}" aria-label="${esc(title)} 블록에서 떼기">떼기</button>
+    ${stat ? `<span class="plan-item-stat">${esc(stat)}</span>` : ''}
+    <button type="button" class="plan-link" data-act="unlink" data-kind="${kind}" ${ids} aria-label="${esc(title)} 블록에서 떼기">떼기</button>
   </div>`;
+}
+
+const SLOT_ICON = { morning: 'sunrise', daytime: 'sun', night: 'moon' };
+
+/** 블록 상세의 걸린 것 3묶음 + 그 달 실적(A) */
+function linkedSectionsHtml(b, projs, recs, projFree, recFree) {
+  const sum = S.activity?.summary.get(b.id) || { routines: [], projects: [], recurring: [] };
+  const stat = (list, id) => list.find((x) => x.id === id);
+  const freeRoutines = (S.activity?.routines || []).filter((r) => !S.activity.linkOf.has(r.key));
+  const counting = S.today >= S.month;
+  return `
+    <p class="plan-sec-note">${counting ? `숫자는 ${monthLabel(S.month)} 실적입니다` : '아직 오지 않은 달이라 실적은 없습니다'}</p>
+    <section class="plan-sec">
+      <h3>걸린 루틴</h3>
+      ${sum.routines.map((r) => linkedRowHtml('routine', r, SLOT_ICON[r.slot] || 'sunrise', r.title, SLOT_LABEL[r.slot] || '', counting ? routineLine(r) : '')).join('') || '<p class="plan-none">없음</p>'}
+      ${S.activity ? pickerHtml('routine', b.id, freeRoutines.map((r) => [`${r.slot}|${r.title}`, `${SLOT_LABEL[r.slot]} · ${r.title}`])) : ''}
+    </section>
+    <section class="plan-sec">
+      <h3>걸린 프로젝트</h3>
+      ${projs.map((p) => { const x = stat(sum.projects, p.id); return linkedRowHtml('project', p, 'folder-kanban', p.name, openTasksLabel(p.id), x && counting ? `이번 달 끝낸 할일 ${x.doneThisMonth}` : ''); }).join('') || '<p class="plan-none">없음</p>'}
+      ${pickerHtml('project', b.id, projFree.map((p) => [p.id, p.name]))}
+    </section>
+    <section class="plan-sec">
+      <h3>걸린 반복업무</h3>
+      ${recs.map((t) => { const x = stat(sum.recurring, t.id); return linkedRowHtml('recurring', t, 'repeat', t.title, `${describeRepeat(t)} · ${CATEGORY_LABEL[t.category] || ''}`, x && counting && x.total ? `이번 달 ${x.done}/${x.total}번` : ''); }).join('') || '<p class="plan-none">없음</p>'}
+      ${pickerHtml('recurring', b.id, recFree.map((t) => [t.id, t.title]))}
+    </section>`;
 }
 
 function pickerHtml(kind, blockId, options) {
   if (!options.length) return '';
-  const label = kind === 'project' ? '프로젝트 걸기' : '반복업무 걸기';
+  const label = kind === 'project' ? '프로젝트 걸기' : kind === 'routine' ? '루틴 걸기' : '반복업무 걸기';
   return `<select class="plan-picker" data-act="link" data-kind="${kind}" data-block="${blockId}" aria-label="${label}">
     <option value="">+ ${label}</option>
-    ${options.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}
+    ${options.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('')}
   </select>`;
 }
 
@@ -446,8 +467,11 @@ function openTasksLabel(projectId) {
 }
 
 function monthHtml() {
-  const blocks = orderedBlocks(S.data.blocks);
-  return `<section class="plan-card">
+  const grid = buildGrid(S.data.blocks);
+  const rows = DOMAINS.map((d) => `
+    <div class="plan-rowh" data-domain="${d.key}"><span>${d.label}</span><small>${d.sub}</small></div>
+    ${grid[d.key].map((b) => (b ? monthCellHtml(b) : '<div class="plan-mcell is-void" aria-hidden="true"></div>')).join('')}`).join('');
+  return `<section class="plan-card plan-month" id="plan-month">
     <div class="plan-card-headrow">
       <h2 class="plan-card-title">이번 달 실천계획</h2>
       <div class="plan-year" role="group" aria-label="달 선택">
@@ -456,15 +480,33 @@ function monthHtml() {
         <button type="button" class="plan-icon-btn" data-act="month" data-delta="1" aria-label="다음 달">›</button>
       </div>
     </div>
-    <p class="plan-card-sub">블록마다 한 칸. 빈 칸은 「이번 달은 쉬어 가는 블록」입니다.</p>
-    <div class="plan-mgrid">
-      ${blocks.map((b) => {
-        const p = planFor(S.data.plans, b.id, S.month);
-        return `<button type="button" class="plan-mcell ${p?.plan_text ? '' : 'is-blank'}" data-domain="${b.domain}" data-act="select" data-id="${b.id}" data-then="plan-edit">
-          <b>${esc(b.keyword)}</b><span>${p?.plan_text ? esc(p.plan_text) : '이번 달은 쉬어 감'}</span></button>`;
-      }).join('')}
-    </div>
+    <p class="plan-card-sub">위 지도와 같은 자리입니다. 칸을 눌러 이번 달 행동을 한 줄씩 적어요. 비워 두면 「이번 달은 쉬어 가는 블록」입니다.</p>
+    <div class="plan-mmap" role="list">${rows}</div>
   </section>`;
+}
+
+/** 이번 달 실천계획 한 칸 — 보기 / 바로 고치기 */
+function monthCellHtml(b) {
+  const p = planFor(S.data.plans, b.id, S.month);
+  const goal = currentGoal(S.data.goals, b.id, S.year);
+  const goalLine = goal ? `<span class="plan-mcell-goal"><em>올해</em> ${esc(goal.goal)}</span>` : '';
+  if (S.planEdit === b.id) {
+    return `<form role="listitem" class="plan-mcell is-editing" data-domain="${b.domain}" data-form="plan" data-block="${b.id}">
+      <b class="plan-mcell-kw">${esc(b.keyword)}</b>${goalLine}
+      <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="${esc(b.keyword)} 이번 달 실천계획">${esc(p?.plan_text || '')}</textarea>
+      ${planExamplesHtml(b, p?.plan_text)}
+      ${aiHostHtml('plan', '올해 목표에 맞춰 이번 달 행동 후보 3개를 드립니다')}
+      <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="plan-cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
+    </form>`;
+  }
+  const routines = S.activity?.summary.get(b.id)?.routines || [];
+  const acts = S.today >= S.month && routines.length
+    ? `<span class="plan-mcell-acts">${routines.map((r) => `<span>${esc(r.title)} ${routineLine(r)}</span>`).join('')}</span>` : '';
+  return `<button type="button" role="listitem" class="plan-mcell ${p?.plan_text ? '' : 'is-blank'}" data-domain="${b.domain}" data-act="plan-open" data-id="${b.id}">
+    <b class="plan-mcell-kw">${esc(b.keyword)}</b>${goalLine}
+    <span class="plan-mcell-plan">${p?.plan_text ? esc(p.plan_text) : '이번 달은 쉬어 감 · 눌러서 쓰기'}</span>
+    ${acts}
+  </button>`;
 }
 
 function unlinkedHtml() {
@@ -474,14 +516,19 @@ function unlinkedHtml() {
   const blocks = orderedBlocks(S.data.blocks);
   const blockSelect = (kind, id, title) => `<select class="plan-picker plan-picker-sm" data-act="link-to" data-kind="${kind}" data-id="${id}" aria-label="${esc(title)} 블록에 걸기">
       <option value="">블록에 걸기</option>${blocks.map((b) => `<option value="${b.id}">${DOMAIN_LABEL[b.domain]} · ${esc(b.keyword)}</option>`).join('')}</select>`;
+  const linkOf = S.activity?.linkOf || new Map();
+  const routineFree = (S.activity?.routines || []).filter((r) => !linkOf.has(r.key));
+  const routineSelect = (r) => `<select class="plan-picker plan-picker-sm" data-act="link-to" data-kind="routine" data-slot="${r.slot}" data-title="${esc(r.title)}" aria-label="${esc(r.title)} 블록에 걸기">
+      <option value="">블록에 걸기</option>${blocks.map((b) => `<option value="${b.id}">${DOMAIN_LABEL[b.domain]} · ${esc(b.keyword)}</option>`).join('')}</select>`;
   const rows = [
+    ...routineFree.map((r) => `<li><span class="plan-item-ico"><i data-lucide="${SLOT_ICON[r.slot] || 'sunrise'}" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(r.title)}</div><div class="plan-item-s">루틴 · ${SLOT_LABEL[r.slot]} · ${monthLabel(S.month)}</div></div>${routineSelect(r)}</li>`),
     ...projFree.map((p) => `<li><span class="plan-item-ico"><i data-lucide="folder-kanban" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(p.name)}</div><div class="plan-item-s">프로젝트 · ${DOMAIN_LABEL[p.category] || ''}</div></div>${blockSelect('project', p.id, p.name)}</li>`),
     ...recFree.map((t) => `<li><span class="plan-item-ico"><i data-lucide="repeat" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(t.title)}</div><div class="plan-item-s">반복업무 · ${CATEGORY_LABEL[t.category] || ''} · ${describeRepeat(t)}</div></div>${blockSelect('recurring', t.id, t.title)}</li>`),
   ];
-  return `<section class="plan-card">
+  return `<section class="plan-card plan-unlinked">
     <h2 class="plan-card-title">블록에 안 걸린 것</h2>
-    <p class="plan-card-sub">모든 일이 블록에 속할 필요는 없습니다. 걸고 싶을 때만 거세요.</p>
-    ${rows.length ? `<ul class="plan-outl">${rows.join('')}</ul>` : '<p class="plan-none">없습니다. 프로젝트·반복업무 화면에서 새로 만들 수 있어요.</p>'}
+    <p class="plan-card-sub">모든 일이 블록에 속할 필요는 없습니다. 걸고 싶을 때만 거세요. 루틴은 <a href="#/goals">계획 › 루틴 관리</a>에서 정합니다.</p>
+    ${rows.length ? `<ul class="plan-outl">${rows.join('')}</ul>` : '<p class="plan-none">없습니다. 루틴·프로젝트·반복업무 화면에서 새로 만들 수 있어요.</p>'}
   </section>`;
 }
 
@@ -504,7 +551,7 @@ async function aiSuggest(btn) {
   const kind = host.dataset.aiKind || 'meaning';
   const list = host.querySelector('.plan-ai-list');
   const note = host.querySelector('.plan-ai-note');
-  const b = selectedBlock();
+  const b = form?.dataset.block ? S.data.blocks.find((x) => x.id === form.dataset.block) : selectedBlock();
   const keyword = (kind === 'meaning' ? form?.keyword?.value : b?.keyword)?.trim();
   if (!keyword) { note.textContent = '키워드를 먼저 적어 주세요'; form?.keyword?.focus(); return; }
   const domain = kind === 'meaning' ? form.dataset.domain : b.domain;
@@ -532,12 +579,19 @@ function onClick(e) {
     renderIntro();
   } else if (act === 'retry') reload();
   else if (act === 'year') { S.year += Number(t.dataset.delta); S.editing = null; reload(); }
-  else if (act === 'month') { S.month = shiftMonth(S.month, Number(t.dataset.delta)); S.editing = null; reload(); }
+  else if (act === 'month') { S.month = shiftMonth(S.month, Number(t.dataset.delta)); S.editing = null; S.planEdit = null; reload(); }
   else if (act === 'select') {
     S.selected = t.dataset.id;
-    S.editing = t.dataset.then || null;
+    S.editing = null;
     renderBody();
     focusDetail();
+  } else if (act === 'plan-open' || act === 'plan-jump') {
+    S.planEdit = act === 'plan-open' ? t.dataset.id : S.selected;
+    if (act === 'plan-open') { S.selected = S.planEdit; S.editing = null; }
+    renderBody();
+    focusPlanCell();
+  } else if (act === 'plan-cancel') {
+    S.planEdit = null; renderBody();
   } else if (act === 'select-empty') {
     S.selected = { domain: t.closest('[data-domain]').dataset.domain, position: Number(t.dataset.pos) };
     S.editing = null;
@@ -545,8 +599,8 @@ function onClick(e) {
     focusDetail();
   } else if (act === 'close') { S.selected = null; S.editing = null; renderBody(); }
   else if (act === 'cancel') { S.editing = null; renderBody(); }
-  else if (['goal-new', 'goal-edit', 'plan-edit', 'block-edit'].includes(act)) {
-    S.editing = act === 'plan-edit' ? 'plan' : act === 'block-edit' ? 'block' : act;
+  else if (['goal-new', 'goal-edit', 'block-edit'].includes(act)) {
+    S.editing = act === 'block-edit' ? 'block' : act;
     renderBody();
     focusDetail();
   } else if (act === 'goal-close') { S.editing = `goal-close:${t.dataset.status}`; renderBody(); focusDetail(); }
@@ -573,12 +627,19 @@ function onClick(e) {
     } else if (field) { field.value = t.dataset.text; field.focus(); field.select?.(); }
     t.closest('.plan-ai-list')?.querySelectorAll('[data-act="ai-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
   }
+  else if (act === 'unlink' && t.dataset.kind === 'routine') run(() => repo.linkRoutine(S.profile.id, { slot: t.dataset.slot, title: t.dataset.title, blockId: null }), '블록에서 뗐습니다');
   else if (act === 'unlink') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, null), '블록에서 뗐습니다');
 }
 
 function onChange(e) {
   const t = e.target;
   if (t.tagName !== 'SELECT' || !t.value || S.busy) return;
+  if (t.dataset.kind === 'routine') {
+    const [slot, ...rest] = t.dataset.act === 'link' ? t.value.split('|') : [t.dataset.slot, t.dataset.title];
+    const blockId = t.dataset.act === 'link' ? t.dataset.block : t.value;
+    run(() => repo.linkRoutine(S.profile.id, { slot, title: rest.join('|'), blockId }), '루틴을 블록에 걸었습니다');
+    return;
+  }
   if (t.dataset.act === 'link') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.value, t.dataset.block), '블록에 걸었습니다');
   if (t.dataset.act === 'link-to') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, t.value), '블록에 걸었습니다');
 }
@@ -607,6 +668,15 @@ function focusDetail() {
   const field = d.querySelector('input, textarea');
   if (field) field.focus({ preventScroll: true });
   if (matchMedia('(max-width: 1100px)').matches) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/** 아래 실천계획 칸 입력칸으로 — 화면 밖이면 그 칸이 보이게 */
+function focusPlanCell() {
+  const f = document.querySelector('#plan-month form[data-form="plan"] textarea');
+  if (!f) return;
+  f.focus({ preventScroll: true });
+  const r = f.closest('.plan-mcell').getBoundingClientRect();
+  if (r.top < 60 || r.bottom > innerHeight) f.closest('.plan-mcell').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 저장
@@ -670,7 +740,9 @@ async function submitGoal(form) {
 async function submitPlan(form) {
   const p = cleanPlan(form.plan.value);
   if (!p.ok) return toast(p.message, 'warn');
-  await run(() => repo.savePlan(S.profile.id, { blockId: S.selected, monthStart: S.month, planText: p.value }), p.value ? '실천계획을 저장했습니다' : '이번 달은 쉬어 가는 블록으로 두었습니다');
+  const blockId = form.dataset.block || S.selected;
+  S.planEdit = null;
+  await run(() => repo.savePlan(S.profile.id, { blockId, monthStart: S.month, planText: p.value }), p.value ? '실천계획을 저장했습니다' : '이번 달은 쉬어 가는 블록으로 두었습니다');
 }
 
 /** 예시 키워드 넣기 — 새 블록 폼은 키워드 칸에, 첫 지도 폼은 그 영역의 첫 빈 칸에 */

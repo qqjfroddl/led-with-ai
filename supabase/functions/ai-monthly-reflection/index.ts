@@ -5,7 +5,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
 const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 구글 종료(2026-11-30 404 확인)
-const PROMPT_VERSION = 'monthly_reflection_v8'; // v1 → v2: 월실천계획 추가, v2 → v3: 계획 분석 강화(실패), v3 → v4: 월실천계획 리뷰 별도 섹션, v4 → v5: 가독성 개선(글머리기호 간격, 번호 중복 방지), v5 → v6: 마크다운 형식 통일(• + → 방식, 숫자 리스트 금지), v6 → v7: 제목 볼드 처리 + 월실천계획 리뷰 줄바꿈 개선, v7 → v8: 클로징 멘트 추가
+const PROMPT_VERSION = 'monthly_reflection_v9'; // v8 → v9: 9블록에 걸어 둔 루틴·프로젝트·반복업무 실적(2026-11-30), v1 → v2: 월실천계획 추가, v2 → v3: 계획 분석 강화(실패), v3 → v4: 월실천계획 리뷰 별도 섹션, v4 → v5: 가독성 개선(글머리기호 간격, 번호 중복 방지), v5 → v6: 마크다운 형식 통일(• + → 방식, 숫자 리스트 금지), v6 → v7: 제목 볼드 처리 + 월실천계획 리뷰 줄바꿈 개선, v7 → v8: 클로징 멘트 추가
 
 interface RequestBody {
   month_start: string;
@@ -127,9 +127,14 @@ serve(async (req) => {
 
     // 9블록(관심·목표 관리) — 있으면 「실천계획 리뷰」를 블록 기준으로
     const blockPlan = await collectBlockPlan(supabase, user.id, Number(month_start.slice(0, 4)), month_start.slice(0, 7) + '-01', month_start.slice(0, 7) + '-01');
+    // 블록에 걸어 둔 루틴·프로젝트·반복업무의 이번 달 실적(화면 「관심 지도로 본 한 달」과 같은 숫자)
+    const seoulToday = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    const until = month_end < seoulToday ? month_end : seoulToday;
+    const blockAct = blockPlan && until >= month_start
+      ? await collectBlockActivity(supabase, user.id, blockPlan.map((b: any) => b.id), month_start.slice(0, 7) + '-01', month_end, until) : null;
 
     // AI 프롬프트 생성
-    const prompt = generatePrompt(stats, reflectionsText, monthlyPlan, month_start, month_end, totalDays, blockPlan);
+    const prompt = generatePrompt(stats, reflectionsText, monthlyPlan, month_start, month_end, totalDays, blockPlan, blockActivityText(blockPlan, blockAct));
     
     // 디버깅: 프롬프트 미리보기
     console.log('=== Prompt Preview ===');
@@ -543,7 +548,8 @@ function generatePrompt(
   monthStart: string, 
   monthEnd: string, 
   totalDays: number,
-  blockPlan: any[] | null = null
+  blockPlan: any[] | null = null,
+  blockActText = ''
 ) {
   const blockText = blockPlanText(blockPlan);
   let prompt = `다음은 ${monthStart}부터 ${monthEnd}까지의 월간 활동 통계입니다.
@@ -600,7 +606,10 @@ function generatePrompt(
     prompt += `
 ## 내 관심 지도(9블록) — 블록별 올해 목표와 이번 달 실천계획·결과
 ${blockText}
-`;
+${blockActText ? `
+## 블록에 걸어 둔 일의 이번 달 실적(루틴 실천일·프로젝트 끝낸 할일·반복업무 횟수)
+${blockActText}
+` : ''}`;
   }
 
   prompt += `
@@ -640,7 +649,7 @@ ${blockText ? `
 → [이번 달 실천계획 요약]
 
 **✅ 결과**
-→ [결과 요약. 결과가 비어 있으면 일일 성찰·통계에서 드러난 실행 흔적으로 짐작하고 짐작이라고 밝히기]
+→ [결과 요약. 「블록에 걸어 둔 일의 이번 달 실적」이 있으면 그 숫자(예: 아침 걷기 18/30일)를 근거로 쓰기. 결과도 실적도 없으면 일일 성찰·통계에서 드러난 실행 흔적으로 짐작하고 짐작이라고 밝히기]
 
 **💡 평가**
 → 그 블록의 올해 목표에 비추어 이번 달 실행이 어땠는지, 다음 달 한 걸음
@@ -729,6 +738,84 @@ ${blockText ? '- 4번 섹션에서는 반드시 위에 제공된 9블록 데이�
   return prompt;
 }
 
+// ━━━━━━━━━━━━━━ 블록별 이번 달 실적(걸린 루틴·프로젝트·반복업무) — 월간만 (2026-11-30)
+// 화면(src/utils/blockMonth.js blockMonthSummary)과 같은 규칙. 바꾸면 같이 바꾼다(tests/reflection-blocks.test.js가 대조)
+const BM_SLOT: Record<string, string> = { morning: '모닝', daytime: '데이', night: '나이트' };
+const bmKey = (slot: string, title: string) => `${slot}\u0000${String(title ?? '').trim()}`;
+const bmSched = (r: any) => { const s = r?.schedule; if (typeof s !== 'string') return s || null; try { return JSON.parse(s); } catch { return null; } };
+function bmDueOn(r: any, date: string): boolean {
+  const s = bmSched(r);
+  if (!s) return false;
+  const from = s.active_from_date || r.created_at?.slice(0, 10);
+  if (!from || from > date) return false;
+  const del = r.deleted_at?.slice(0, 10);
+  if (del && del <= date) return false;
+  const [y, m, d] = date.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  if (s.day_type === 'weekday' && (dow === 0 || dow === 6)) return false;
+  if (s.day_type === 'weekend' && !(dow === 0 || dow === 6)) return false;
+  if (s.type === 'daily') return true;
+  if (s.type === 'weekly') return (s.days || []).includes(dow === 0 ? 7 : dow);
+  if (s.type === 'monthly') return s.month === `${date.slice(0, 7)}-01`;
+  return false;
+}
+function bmDays(from: string, to: string) {
+  const out: string[] = [];
+  const [y, m, d] = from.split('-').map(Number);
+  for (let t = Date.UTC(y, m - 1, d); ; t += 86400000) { const s = new Date(t).toISOString().slice(0, 10); if (s > to) break; out.push(s); }
+  return out;
+}
+/** 블록 id → 실적 줄들. until = 셀 마지막 날(지난달은 말일, 이번 달은 오늘) */
+function blockActivityLines(t: any, blockIds: string[], monthStart: string, monthEnd: string, until: string) {
+  const days = bmDays(monthStart, until);
+  const out: Record<string, string[]> = Object.fromEntries(blockIds.map((id) => [id, []]));
+  const byKey = new Map<string, any[]>();
+  for (const r of t.routines || []) { const k = bmKey(bmSched(r)?.category || 'morning', r.title); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k)!.push(r); }
+  const keyOf = new Map((t.routines || []).map((r: any) => [r.id, bmKey(bmSched(r)?.category || 'morning', r.title)]));
+  for (const s of t.settings || []) {
+    if (!out[s.block_id]) continue;
+    const k = bmKey(s.slot, s.title);
+    const rows = byKey.get(k) || [];
+    const due = days.filter((d) => rows.some((r) => bmDueOn(r, d))).length;
+    const checks = new Set((t.logs || []).filter((l: any) => l.date >= monthStart && l.date <= until && keyOf.get(l.routine_id) === k).map((l: any) => l.date)).size;
+    out[s.block_id].push(`걸린 루틴 「${String(s.title).trim()}」(${BM_SLOT[s.slot] || s.slot}): ${due ? `${checks}/${due}일 실천` : '이번 달 할 날 없음'}`);
+  }
+  for (const p of t.projects || []) {
+    if (!out[p.block_id]) continue;
+    const tasks = (t.projectTasks || []).filter((x: any) => x.project_id === p.id && !x.deleted_at);
+    const done = tasks.filter((x: any) => x.is_done && x.done_at && x.done_at.slice(0, 10) >= monthStart && x.done_at.slice(0, 10) <= monthEnd).length;
+    out[p.block_id].push(`걸린 프로젝트 「${p.name}」: 이번 달 끝낸 할일 ${done}개, 남은 할일 ${tasks.filter((x: any) => !x.is_done).length}개`);
+  }
+  for (const r of t.recurring || []) {
+    if (!out[r.block_id]) continue;
+    const mine = (t.recurringTodos || []).filter((x: any) => x.recurring_task_id === r.id && !x.deleted_at && x.date >= monthStart && x.date <= until);
+    if (mine.length) out[r.block_id].push(`걸린 반복업무 「${r.title}」: ${mine.filter((x: any) => x.is_done).length}/${mine.length}번`);
+  }
+  return out;
+}
+async function collectBlockActivity(supabase: any, userId: string, blockIds: string[], monthStart: string, monthEnd: string, until: string) {
+  try {
+    const q = (p: any) => p.then(({ data, error }: any) => (error ? [] : data || []));
+    const [routines, logs, settings, projects, projectTasks, recurring, recurringTodos] = await Promise.all([
+      q(supabase.from('routines').select('id, title, schedule, created_at, deleted_at').eq('user_id', userId)),
+      q(supabase.from('routine_logs').select('routine_id, date').eq('user_id', userId).eq('checked', true).gte('date', monthStart).lte('date', monthEnd)),
+      q(supabase.from('routine_settings').select('slot, title, block_id').eq('user_id', userId).not('block_id', 'is', null)),
+      q(supabase.from('projects').select('id, name, block_id').eq('user_id', userId).is('deleted_at', null).not('block_id', 'is', null)),
+      q(supabase.from('project_tasks').select('project_id, is_done, done_at, deleted_at').eq('user_id', userId)),
+      q(supabase.from('recurring_tasks').select('id, title, block_id').eq('user_id', userId).is('deleted_at', null).not('block_id', 'is', null)),
+      q(supabase.from('todos').select('recurring_task_id, date, is_done, deleted_at').eq('user_id', userId).not('recurring_task_id', 'is', null).gte('date', monthStart).lte('date', monthEnd)),
+    ]);
+    return blockActivityLines({ routines, logs, settings, projects, projectTasks, recurring, recurringTodos }, blockIds, monthStart, monthEnd, until);
+  } catch (e) {
+    console.warn('[블록 실적 읽기 실패 — 계획만 사용]', e);
+    return null;
+  }
+}
+function blockActivityText(bp: any[] | null, act: Record<string, string[]> | null) {
+  if (!bp?.length || !act) return '';
+  return bp.filter((b) => act[b.id]?.length).map((b) => `### ${b.domain} · ${b.keyword}\n${act[b.id].map((l) => `- ${l}`).join('\n')}`).join('\n\n');
+}
+
 // ━━━━━━━━━━━━━━ 9블록(관심·목표 관리) 읽기 — 인생관리 2.0 (2026-11-30)
 // 블록 → 올해 목표 → 월 실천계획(결과). 표가 아직 없거나 비면 null — 예전 방식(연간 목표 3칸·월간 계획)만 쓴다
 const BLOCK_DOMAINS: Array<[string, string]> = [['self_dev', '자기계발'], ['relationship', '가족·관계'], ['work_finance', '업무·재정']];
@@ -748,6 +835,7 @@ async function collectBlockPlan(supabase: any, userId: string, year: number, mon
     return blocks
       .sort((a: any, b: any) => order(a.domain) - order(b.domain) || a.position - b.position)
       .map((b: any) => ({
+        id: b.id,
         domain: BLOCK_DOMAINS.find(([k]) => k === b.domain)?.[1] || b.domain,
         keyword: b.keyword,
         meaning: b.meaning || '',

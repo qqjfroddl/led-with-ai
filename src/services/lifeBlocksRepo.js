@@ -55,6 +55,30 @@ export async function loadOpenTaskCounts(userId, projectIds) {
   return counts;
 }
 
+/**
+ * 블록별 그 달 실적 재료(9블록 상세 A · 월간 리뷰 C). 실패해도 화면은 살아야 해서 부분 실패는 빈 값으로.
+ * 루틴 연결은 routine_settings.block_id(시간대+제목 열쇠, supabase/add_routine_settings_block.sql)
+ */
+export async function loadMonthActivity(userId, { monthStart, monthEnd }) {
+  const soft = (p) => p.then(({ data, error }) => { if (error) { console.warn('[9블록 실적]', error.message); return []; } return data || []; });
+  const [routines, logs, settings, projectTasks, recurringTodos] = await Promise.all([
+    soft(supabase.from('routines').select('id, title, schedule, created_at, deleted_at').eq('user_id', userId)),
+    soft(supabase.from('routine_logs').select('routine_id, date').eq('user_id', userId).eq('checked', true).gte('date', monthStart).lte('date', monthEnd)),
+    soft(supabase.from('routine_settings').select('slot, title, block_id').eq('user_id', userId).not('block_id', 'is', null)),
+    soft(supabase.from('project_tasks').select('project_id, is_done, done_at, deleted_at').eq('user_id', userId)),
+    soft(supabase.from('todos').select('recurring_task_id, date, is_done, deleted_at').eq('user_id', userId).not('recurring_task_id', 'is', null).gte('date', monthStart).lte('date', monthEnd)),
+  ]);
+  return { routines, logs, settings, projectTasks, recurringTodos };
+}
+
+/** 루틴을 블록에 걸기·떼기(blockId=null). 알림 시각 등 다른 설정은 건드리지 않는다(보내는 칸만 바뀜) */
+export async function linkRoutine(userId, { slot, title, blockId }) {
+  return supabase.from('routine_settings')
+    .upsert({ user_id: userId, slot, title: String(title).trim(), block_id: blockId || null }, { onConflict: 'user_id,slot,title' })
+    .select().single()
+    .then(must('루틴 블록에 걸기'));
+}
+
 /** 블록 새로 만들기 */
 export async function createBlock(userId, { domain, position, keyword, meaning }) {
   return supabase.from('life_blocks')

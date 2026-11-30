@@ -1,6 +1,7 @@
 // 월간 리포트 페이지
 import { toast } from '../utils/toast.js';
 import { mountMonthReview } from '../features/reviewCalendar/reviewCalendar.js';
+import { mountBlockMonthReview } from '../features/blockMonthReview/blockMonthReview.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getMonthStart, getToday } from '../utils/date.js';
@@ -83,6 +84,9 @@ export async function renderMonthly() {
 
     <!-- 인생관리 2.0: 이번 달 달력 (2026-11-30) -->
     <div id="review-calendar-host"></div>
+
+    <!-- 인생관리 2.0: 관심 지도로 본 한 달 (9블록별 계획·걸린 루틴·프로젝트 실적, 2026-11-30) -->
+    <div id="block-month-host"></div>
     
     ${statsError 
       ? `<div class="card bg-danger-soft bd-2px-solid-danger p-1_5rem mb-1_5rem">
@@ -141,6 +145,7 @@ export async function renderMonthly() {
       onMount: async () => {
         try {
           mountMonthReview(document.getElementById('review-calendar-host'), { userId: profile.id, monthStart: selectedMonthStart, today: getToday(timezone) }).catch((e) => console.error('[리뷰 달력]', e));
+          mountBlockMonthReview(document.getElementById('block-month-host'), { userId: profile.id, monthStart: selectedMonthStart, today: getToday(timezone) }).catch((e) => console.warn('[관심 지도 한 달]', e));
           // 월 선택 초기화 (selectedMonthStart와 timezone 전달)
           initMonthSelector((monthStart) => {
             setSelectedMonth(monthStart);

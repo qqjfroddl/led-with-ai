@@ -693,6 +693,7 @@ async function collectBlockPlan(supabase: any, userId: string, year: number, mon
     return blocks
       .sort((a: any, b: any) => order(a.domain) - order(b.domain) || a.position - b.position)
       .map((b: any) => ({
+        id: b.id,
         domain: BLOCK_DOMAINS.find(([k]) => k === b.domain)?.[1] || b.domain,
         keyword: b.keyword,
         meaning: b.meaning || '',
