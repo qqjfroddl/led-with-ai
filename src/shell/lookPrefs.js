@@ -20,6 +20,8 @@ export const CHECKS = [
   { id: 'stamp', label: '도장', sample: '㊞' },
   { id: 'heart', label: '하트', sample: '♥' },
   { id: 'star', label: '별', sample: '★' },
+  // 교안 방식: 한 번 누르면 ／ 진행중, 또 누르면 ✕ 완료(할일만). 2026-11-30 소장님 피드백
+  { id: 'progress', label: '진행중', sample: '／✕' },
 ];
 
 /** 오늘 화면 카드. widget = 켜고 끄는 부가 카드 */

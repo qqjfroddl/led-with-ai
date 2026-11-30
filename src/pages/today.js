@@ -14,6 +14,7 @@ import { mountPhoto } from '../shell/photoWidget.js';
 import { mountQuote } from '../features/quotes/index.js';
 import { mountTodayTimer } from '../shell/todayTimer.js';
 import { mountRoutineExtras, checkReflectionLinked } from '../shell/todayRoutineExtras.js';
+import { progressStep, isProgressMode, setTodoStarted } from '../shell/todoProgress.js';
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -850,7 +851,7 @@ function renderTodos(todosList, date, profile, timezone) {
               </div>
             </div>
           ` : '<div class="todo-move-slot"></div>'}
-          <input class="w-20px h-20px" type="checkbox" ${todo.is_done ? 'checked' : ''} ${isReadOnly ? 'disabled' : ''} style="cursor: ${isReadOnly ? 'not-allowed' : 'pointer'}; opacity: ${isReadOnly ? 0.5 : 1};">
+          <input class="w-20px h-20px" type="checkbox" ${todo.is_done ? 'checked' : ''}${todo.started_at && !todo.is_done ? ' data-started="1"' : ''} ${isReadOnly ? 'disabled' : ''} style="cursor: ${isReadOnly ? 'not-allowed' : 'pointer'}; opacity: ${isReadOnly ? 0.5 : 1};">
           ${isEditing ? `
             <input type="text" class="todo-edit-input" value="${todo.title.replace(/"/g, '&quot;')}">
           ` : `
@@ -1402,7 +1403,23 @@ function bindTodoEvents(date, profile, timezone) {
       }
       
       const checked = e.target.checked;
-      await toggleTodoDone(todoId, checked);
+      // 꾸미기 체크 모양 「／✕ 진행중」이면 빈칸 → 진행중 → 완료 → 빈칸 (2026-11-30 소장님 피드백)
+      const step = progressStep({ mode: isProgressMode(), started: e.target.dataset.started === '1', checked });
+      if (step === 'start') {
+        e.target.checked = false;
+        e.target.dataset.started = '1';
+        try {
+          const r = await setTodoStarted(todoId, true);
+          if (r === 'unsupported') { delete e.target.dataset.started; e.target.checked = true; await toggleTodoDone(todoId, true); } // DB 반영 전이면 그냥 완료
+        } catch (err) {
+          console.error('진행중 표시 실패', err);
+          delete e.target.dataset.started;
+          toast('진행중 표시 중 오류가 발생했습니다.');
+        }
+      } else {
+        await toggleTodoDone(todoId, checked);
+        if (step === 'reset') await setTodoStarted(todoId, false).catch((err) => console.error('진행중 지우기 실패', err));
+      }
       await loadTodos(date, profile, timezone);
     }
   });
@@ -3287,7 +3304,8 @@ async function carryOverTodo(todoId, profile, timezone = 'Asia/Seoul') {
         done_at: null,
         display_order: null,
         project_task_id: originalTodo.project_task_id || null,  // 프로젝트 할일인 경우 동기화 유지
-        recurring_task_id: originalTodo.recurring_task_id || null  // 반복업무 할일인 경우 동기화 유지
+        recurring_task_id: originalTodo.recurring_task_id || null,  // 반복업무 할일인 경우 동기화 유지
+        ...(originalTodo.started_at ? { started_at: originalTodo.started_at } : {}) // 진행중이던 일은 이월해도 진행중
       })
       .select()
       .single();

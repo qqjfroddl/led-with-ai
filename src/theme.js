@@ -7,7 +7,7 @@ export const STORAGE_KEY = 'led-theme';
 export const DEFAULT_THEME = 'koikos'; // 인생관리 2.0 기본(2026-11-29). 예전 테마를 고른 기기는 그 선택이 그대로 남는다
 
 export const THEMES = [
-  { id: 'koikos', label: '코이코스', hint: '기본 · 회백 바탕 청록', swatch: '#F2F1EF', ink: '#3C6D71', themeColor: '#F2F1EF' },
+  { id: 'koikos', label: '기본', hint: '회백 바탕 청록', swatch: '#F2F1EF', ink: '#3C6D71', themeColor: '#F2F1EF' },
   { id: 'paper', label: '종이저널', hint: '미색 종이 남색 잉크', swatch: '#F8F4EC', ink: '#23506B', themeColor: '#F8F4EC' },
   { id: 'warm', label: '따뜻한 종이', hint: '테라코타 포인트', swatch: '#FBF8F3', ink: '#BE6236', themeColor: '#FBF8F3' },
   { id: 'white', label: '흰 종이', hint: '담백한 흰 바탕', swatch: '#FFFFFF', ink: '#2F5BEA', themeColor: '#FFFFFF' },

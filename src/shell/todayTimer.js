@@ -7,6 +7,7 @@ import { getToday } from '../utils/date.js';
 import { supabase } from '../config/supabase.js';
 import { createDbStore } from '../features/focusTimer/timerDbStore.js';
 import { isNotMigrated } from '../services/lifeBlocksRepo.js';
+import { isProgressMode, setTodoStarted, markStarted } from './todoProgress.js';
 
 let inited = false;
 let observer = null;
@@ -73,6 +74,17 @@ async function writeAlarm(userId, run) {
   }
 }
 
+/** 「／✕ 진행중」 모양이면 ▶로 시작한 할일을 진행중으로 (아직 빈칸일 때만) */
+function markTodoStarted(run) {
+  if (!run || run.status !== 'running' || run.target?.kind !== 'todo' || !isProgressMode()) return;
+  const box = document.querySelector(`.todo-item[data-todo-id="${CSS.escape(String(run.target.id))}"] input[type="checkbox"]`);
+  if (!box || box.checked || box.disabled || box.dataset.started === '1') return;
+  markStarted(run.target.id, true);
+  setTodoStarted(run.target.id, true)
+    .then((r) => { if (r === 'unsupported') markStarted(run.target.id, false); })
+    .catch((e) => { markStarted(run.target.id, false); console.warn('[todayTimer] 진행중 표시 실패', e?.message || e); });
+}
+
 export function mountTodayTimer(el, { userId } = {}) {
   if (!el) return;
   if (!inited) {
@@ -85,7 +97,7 @@ export function mountTodayTimer(el, { userId } = {}) {
       getTargets: () => [...document.querySelectorAll(ITEM_SEL)].filter((el) => !el.querySelector('input[type="checkbox"]')?.checked).map(targetOf),
       onComplete,
       onSpentChange: () => decorateAll(),
-      onRunChange: (run) => syncAlarm(userId, run),
+      onRunChange: (run) => { syncAlarm(userId, run); markTodoStarted(run); },
     });
   }
   mountWidget(el);
