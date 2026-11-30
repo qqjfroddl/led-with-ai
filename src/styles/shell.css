@@ -450,12 +450,8 @@ html[data-menu] .hdr-date .date-nav-btn { width: 34px; height: 34px; }
 /* 루틴 관리(예전 목표관리): 연간 목표·월간 실천계획 카드는 관심·목표 관리로 옮겨 숨긴다 */
 .goals-legacy { display: none !important; }
 
-/* ───────── 박소장 대시보드 안에 띄울 때(html.is-embed, 2026-11-30): 메뉴 없이 오늘 화면만 ───────── */
-html.is-embed .app-side, html.is-embed .app-tabbar, html.is-embed .top-navigation-grouped { display: none !important; }
-html.is-embed body { padding-top: 0 !important; padding-bottom: 0 !important; }
-@media (min-width: 900px) {
-  html.is-embed[data-menu="side"] #app { display: block; max-width: none; }
-}
+/* 박소장 대시보드 안에 띄울 때(html.is-embed)도 메뉴를 그대로 보인다 — 오늘 화면만이 아니라 앱 전체를 쓴다
+   (2026-11-30 소장님: 「그냥 다른 메뉴까지 다 보이게 해줘」). is-embed는 로그인을 새 창으로 여는 데만 쓴다. */
 
 /* 할일 영역 켜고 끄기(2026-11-30) — 꺼진 영역은 새 할일에서 고를 수 없게 탭만 숨긴다. 이미 있는 할일 칸은 그대로 */
 html[data-areas]:not([data-areas~="work"]) .category-tab[data-category="work"],
