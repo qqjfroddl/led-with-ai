@@ -3,6 +3,9 @@ import { signOut } from '../utils/auth.js';
 import { formatSelectedDate, getSelectedDate } from '../state/dateState.js';
 import { getToday } from '../utils/date.js';
 
+// 앱 마크 C1 — 관심 지도 9칸 중 오늘 한 칸(2026-11-30 소장님 결정, 도영 자산 logo-mark-transparent.svg). 색은 shell.css(.c1-mark)
+const C1_MARK = (cls = '') => `<svg class="c1-mark ${cls}" viewBox="0 0 100 100" aria-hidden="true"><rect class='c1-off' x='11.00' y='11.00' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='38.17' y='11.00' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='65.33' y='11.00' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='11.00' y='38.17' width='23.67' height='23.67' rx='5.5'/><rect class='c1-on' x='38.17' y='38.17' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='65.33' y='38.17' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='11.00' y='65.33' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='38.17' y='65.33' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='65.33' y='65.33' width='23.67' height='23.67' rx='5.5'/></svg>`;
+
 /**
  * 네비게이션 바 렌더링 (헤더 포함)
  * @param {string} currentRoute - 현재 라우트 (예: '/today', '/weekly', '/monthly', '/goals')
@@ -181,7 +184,7 @@ export async function renderNavigation(currentRoute, profile) {
   const sideHtml = `
     <aside class="app-side" aria-label="메뉴">
       <div class="side-top">
-        <a href="#/today" class="side-brand" title="인생관리시스템"><i data-lucide="sparkles"></i><span>인생관리시스템</span></a>
+        <a href="#/today" class="side-brand" title="인생관리시스템">${C1_MARK()}<span>인생관리시스템</span></a>
         <button type="button" class="side-toggle" data-side-toggle aria-label="메뉴 접기" title="메뉴 접기"><i data-lucide="panel-left"></i></button>
       </div>
       <div class="side-resize" data-side-resize role="separator" aria-orientation="vertical" aria-label="메뉴 폭 조절(← → 키, 두 번 누르면 기본 폭)" tabindex="0" aria-valuemin="160" aria-valuemax="320"></div>
@@ -222,7 +225,7 @@ export async function renderNavigation(currentRoute, profile) {
       <!-- 인생관리 2.0 헤더 한 줄: [브랜드(위 메뉴일 때)] [날짜 ‹ › 오늘] [카드 바로가기] … [꾸미기] [내 사진 ▾ → 로그아웃] -->
       <div class="app-header-top">
         <div class="brand">
-          <i data-lucide="sparkles" class="brand-mark"></i>
+          ${C1_MARK('brand-mark')}
           <span class="brand-text">인생관리시스템</span>
         </div>
         ${dateBarHtml}

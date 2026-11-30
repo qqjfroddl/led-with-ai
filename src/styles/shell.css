@@ -461,3 +461,12 @@ html[data-areas]:not([data-areas~="personal"]) .category-tab[data-category="pers
 html[data-area-single] #category-tabs { display: none !important; }
 html[data-area-single] #todos-content.is-one-section .category-section > div:first-child { display: none !important; }
 html[data-area-single] #todos-content.is-one-section .category-section { background: transparent !important; border-color: transparent !important; box-shadow: none !important; padding: 0 !important; }
+
+/* 앱 마크 C1(2026-11-30) — 라이트 색 고정, 밤 테마에서만 가운데 칸을 한 단계 밝게(도영 발령 허용 범위) */
+.c1-mark { width: 22px; height: 22px; flex: none; display: block; }
+.c1-mark .c1-off { fill: #C9D6CF; }
+.c1-mark .c1-on { fill: #2B5A4A; }
+html.is-dark .c1-mark .c1-on { fill: #5E8F7B; }
+html.is-dark .c1-mark .c1-off { fill: #C9D6CF; fill-opacity: .3; } /* 밤에는 바깥 칸이 더 밝아 강조가 뒤집혀서 바깥만 흐리게 */
+.side-brand .c1-mark { width: 22px; height: 22px; }
+.brand .c1-mark.brand-mark { width: 26px; height: 26px; }
