@@ -328,8 +328,13 @@ function detailHtml() {
 
   const head = S.editing === 'block' ? blockEditFormHtml(b) : `
     <div class="plan-dhead" data-domain="${b.domain}">
-      <div class="plan-dhead-dom">${DOMAIN_LABEL[b.domain]}</div>
-      <div class="plan-dhead-kw">${esc(b.keyword)}</div>
+      <div class="plan-dhead-dom">${DOMAIN_LABEL[b.domain]}
+        <span class="plan-move" role="group" aria-label="같은 영역 안에서 자리 옮기기">
+          <button type="button" class="plan-move-btn" data-act="block-move" data-delta="-1" ${neighborPosition(b.position, -1) ? '' : 'disabled'} aria-label="앞 칸으로">‹ 앞으로</button>
+          <button type="button" class="plan-move-btn" data-act="block-move" data-delta="1" ${neighborPosition(b.position, 1) ? '' : 'disabled'} aria-label="뒤 칸으로">뒤로 ›</button>
+        </span>
+      </div>
+      <div class="plan-dhead-kwrow"><span class="plan-dhead-kw">${esc(b.keyword)}</span><button type="button" class="plan-link" data-act="block-edit">고치기</button></div>
       <div class="plan-dhead-mn ${b.meaning ? '' : 'is-none'}">${b.meaning ? esc(b.meaning) : PROMPTS.meaning}</div>
     </div>`;
 
@@ -364,14 +369,8 @@ function detailHtml() {
       ${pickerHtml('recurring', b.id, recFree.map((t) => [t.id, t.title]))}
     </section>
     <div class="plan-dfoot">
-      <span class="plan-dfoot-l">
-        <button type="button" class="plan-link" data-act="block-edit">블록 고치기</button>
-        <span class="plan-move" role="group" aria-label="같은 영역 안에서 자리 옮기기">
-          <button type="button" class="plan-move-btn" data-act="block-move" data-delta="-1" ${neighborPosition(b.position, -1) ? '' : 'disabled'} aria-label="앞 칸으로">‹ 앞으로</button>
-          <button type="button" class="plan-move-btn" data-act="block-move" data-delta="1" ${neighborPosition(b.position, 1) ? '' : 'disabled'} aria-label="뒤 칸으로">뒤로 ›</button>
-        </span>
-      </span>
-      <button type="button" class="plan-link is-danger" data-act="block-release">내려놓기</button>
+      <span class="plan-dfoot-note">이 관심을 더 붙들지 않기로 했다면</span>
+      <button type="button" class="plan-link is-danger" data-act="block-release">블록 내려놓기</button>
     </div>`;
 }
 
