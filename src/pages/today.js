@@ -16,6 +16,7 @@ import { mountTodayTimer } from '../shell/todayTimer.js';
 import { mountRoutineExtras, checkReflectionLinked } from '../shell/todayRoutineExtras.js';
 import { progressStep, isProgressMode, setTodoStarted } from '../shell/todoProgress.js';
 import { mountTodoTimePanel, timeBadgeHtml } from '../shell/todoTime.js';
+import { openGcalImport } from '../features/gcalImport/gcalImport.js';
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -155,6 +156,7 @@ export async function renderToday() {
         <div class="mb-1_5rem d-flex gap-0_75rem ai-center" id="todo-input-section">
           <input class="fx-1 p-0_75rem bd-2px-solid-accent br-8px fz-1rem" type="text" id="todo-input" placeholder="복잡하고 어려운 일을 입력하세요...">
           <button id="add-todo-btn" class="btn p-0_75rem-1_25rem bg-accent c-white bd-none ws-nowrap fs-0">+ 추가</button>
+          <button type="button" id="gcal-import-btn" class="gcal-import-btn" title="구글 캘린더 일정을 골라 할일로 가져옵니다" aria-label="구글 캘린더 가져오기"><i data-lucide="calendar-days" aria-hidden="true"></i><span>구글 캘린더 가져오기</span></button>
         </div>
 
         <!-- Work 카테고리 섹션 -->
@@ -1278,6 +1280,10 @@ function setupEventHandlers(date, profile, timezone) {
   };
   
   setupTodoDateNav();
+
+  // 구글 캘린더 가져오기(인생관리 2.0) — 보고 있는 날짜의 구글 일정을 골라 할일로
+  const gcalBtn = document.getElementById('gcal-import-btn');
+  if (gcalBtn) gcalBtn.onclick = () => openGcalImport({ userId: profile.id, date, onImported: () => loadTodos(date, profile, timezone) });
 
   // 할일 추가
   const addTodoBtn = document.getElementById('add-todo-btn');
