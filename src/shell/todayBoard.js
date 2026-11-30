@@ -84,12 +84,14 @@ export function arrangeToday({ firstPaint = false } = {}) {
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 헤더의 카드 바로가기(루틴·할일·성찰…) — 화면에 놓인 순서대로, 꺼 둔 카드는 빼고
 const JUMP_LABEL = { routine: '루틴', todo: '할일', refl: '성찰', quote: '문장', timer: '타이머', photo: '사진' };
+const JUMP_ICON = { routine: 'target', todo: 'list-checks', refl: 'pen-square', quote: 'quote', timer: 'timer', photo: 'image' }; // 카드 머리의 아이콘과 같은 뜻
 
 function renderJump(board) {
   const nav = document.getElementById('hdr-jump');
   if (!nav) return;
   const ids = [...board.querySelectorAll('[data-card]')].map((c) => c.dataset.card);
-  nav.innerHTML = ids.map((id) => `<button type="button" class="hdr-jump-btn" data-jump="${id}">${JUMP_LABEL[id] || id}</button>`).join('');
+  nav.innerHTML = ids.map((id) => `<button type="button" class="hdr-jump-btn" data-jump="${id}"><i data-lucide="${JUMP_ICON[id] || 'circle'}"></i><span>${JUMP_LABEL[id] || id}</span></button>`).join('');
+  window.lucide?.createIcons?.();
 }
 
 function onJumpClick(e) {

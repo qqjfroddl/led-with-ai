@@ -146,6 +146,7 @@ export async function renderNavigation(currentRoute, profile) {
         <i data-lucide="chevron-left"></i>
       </button>
       <button id="date-display" class="date-display-btn" title="날짜 고르기">
+        <i data-lucide="calendar-days" class="hdr-date-icon"></i>
         <span id="date-display-text">${dateDisplayText}</span>
       </button>
       <button id="date-next" class="date-nav-btn" title="다음 날짜" aria-label="다음 날짜">
