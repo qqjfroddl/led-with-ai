@@ -1,4 +1,4 @@
-/* 계획 › 한눈에 보기 (내 관심 지도) — 테마 토큰(--t-*)만 쓴다. 4개 테마·밤 모드 자동 대응 */
+/* 계획 › 관심·목표 관리 (내 관심 지도) — 테마 토큰(--t-*)만 쓴다. 4개 테마·밤 모드 자동 대응 */
 
 /* 3영역 색 — 프로젝트 화면과 같은 짝 */
 .plan-page [data-domain="self_dev"]     { --dc: var(--t-accent2);      --dcs: var(--t-accent2-soft);      --dcl: var(--t-accent2-line); }
@@ -153,3 +153,27 @@
   .plan-picker-sm { max-width: none; width: 100%; }
   .plan-intro { flex-direction: column; align-items: stretch; }
 }
+
+/* 9블록 「의미 한 줄」 AI 추천 (2026-11-30) — 후보는 고르는 버튼, 고르면 입력칸에 채워진다 */
+.plan-ai { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .1rem 0 .4rem; }
+.plan-ai-btn { display: inline-flex; align-items: center; gap: .3rem; min-height: 32px; padding: 0 .7rem; border: 1px solid var(--t-accent-line); border-radius: 999px; background: var(--t-accent-soft); color: var(--t-accent); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.plan-ai-btn svg { width: 14px; height: 14px; }
+.plan-ai-btn:disabled { opacity: .6; cursor: progress; }
+.plan-ai-note { font-size: .74rem; color: var(--t-muted); }
+.plan-ai-list { display: flex; flex-direction: column; gap: .35rem; flex-basis: 100%; }
+.plan-ai-list:empty { display: none; }
+.plan-ai-pick { text-align: left; padding: .5rem .7rem; border: 1px solid var(--t-line2); border-radius: 10px; background: var(--t-surface); color: var(--t-text); font: inherit; font-size: .88rem; line-height: 1.45; cursor: pointer; word-break: keep-all; }
+.plan-ai-pick:hover { border-color: var(--t-accent-line); background: var(--t-accent-soft); }
+.plan-ai-pick[aria-pressed="true"] { border-color: var(--t-accent); box-shadow: 0 0 0 1px var(--t-accent) inset; }
+.plan-ai-btn:focus-visible, .plan-ai-pick:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+
+/* 예전 기록(9블록 이전 연간 목표·월간 계획) — 읽기 전용, 접혀 있다 */
+.plan-legacy { margin-top: 1.25rem; }
+.plan-legacy > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.plan-legacy > summary::-webkit-details-marker { display: none; }
+.plan-legacy > summary::before { content: '▸'; color: var(--t-muted); }
+.plan-legacy[open] > summary::before { content: '▾'; }
+.plan-legacy > summary small { color: var(--t-muted); font-size: .78rem; }
+.plan-legacy h3 { margin: 1rem 0 .4rem; font-size: .9rem; color: var(--t-text2); }
+.plan-legacy-text { white-space: pre-wrap; margin: 0; padding: .75rem; background: var(--t-bg2); border-radius: 10px; font-size: .9rem; line-height: 1.6; color: var(--t-text2); }
+.plan-legacy > small { display: block; margin-top: .75rem; color: var(--t-muted); font-size: .76rem; }

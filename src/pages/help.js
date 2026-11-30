@@ -94,7 +94,8 @@ export async function renderHelp() {
       <ol class="help-chain" aria-label="9블록에서 오늘 할일까지">
         <li>9블록</li><li>올해 목표</li><li>이번 달 실천계획</li><li>오늘 할일</li>
       </ol>
-      <p class="help-sub">메뉴 「계획 › 한눈에 보기」에서 지도를 채웁니다.</p>
+      <p class="help-sub">메뉴 「계획 › 관심·목표 관리」에서 지도를 채웁니다. 세 영역에 오래 붙들고 갈 관심을 키워드로 세 개씩 적고, 칸마다 「왜 중요한지」 한 줄을 붙이세요(4장). 한 줄이 잘 안 써지면 「AI 추천」으로 후보를 받아 내 말로 고쳐 쓰면 됩니다(하루 10번). 블록마다 올해 목표는 하나(5장), 그 아래에 이번 달 실천계획(6장)을 씁니다. 빈칸이 있어도 괜찮습니다.</p>
+      <p class="help-sub">아침·낮·밤의 모닝·데이·나이트 루틴은 「계획 › 루틴 관리」에서 정합니다(10장). 9블록 이전에 쓰던 연간 목표·월간 계획은 관심·목표 관리 맨 아래 「예전 기록」에 그대로 남아 있습니다.</p>
     </section>
 
     <section class="help-sec" id="help-day" aria-labelledby="help-day-h">
@@ -116,14 +117,14 @@ export async function renderHelp() {
           <caption class="help-sr">루틴·반복업무·할일·프로젝트 구분</caption>
           <thead><tr><th scope="col">구분</th><th scope="col">무엇인가</th><th scope="col">예시</th><th scope="col">어디서</th></tr></thead>
           <tbody>
-            <tr><th scope="row">루틴</th><td data-label="무엇인가">매일(또는 정한 요일) 하는 습관. 했다·안 했다만 체크</td><td data-label="예시">물 한 잔, 메일함 비우기, 감사 3줄</td><td data-label="어디서">계획 › 목표관리 › 루틴</td></tr>
+            <tr><th scope="row">루틴</th><td data-label="무엇인가">매일(또는 정한 요일) 하는 습관. 했다·안 했다만 체크</td><td data-label="예시">물 한 잔, 메일함 비우기, 감사 3줄</td><td data-label="어디서">계획 › 루틴 관리</td></tr>
             <tr><th scope="row">반복업무</th><td data-label="무엇인가">정해진 주기마다 돌아오고, 끝내면 결과물이 남는 일</td><td data-label="예시">매주 금요일 주간보고, 매월 1일 정산</td><td data-label="어디서">계획 › 반복업무</td></tr>
             <tr><th scope="row">할일</th><td data-label="무엇인가">오늘 할 일. 4영역으로 나눕니다</td><td data-label="예시">보고서 초안, 고객 메일 회신</td><td data-label="어디서">오늘 › 오늘 할일</td></tr>
             <tr><th scope="row">프로젝트</th><td data-label="무엇인가">시작과 끝이 분명한 큰 일. 작게 쪼개서 할일로 내립니다</td><td data-label="예시">책 쓰기, 이사 준비</td><td data-label="어디서">계획 › 프로젝트</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="help-sub">올해 붙들 관심과 목표는 표 바깥, 「계획 › 한눈에 보기」의 9블록에 적습니다.</p>
+      <p class="help-sub">올해 붙들 관심과 목표는 표 바깥, 「계획 › 관심·목표 관리」의 9블록에 적습니다.</p>
       <div class="help-areas">
         ${AREAS.map((a) => `<div data-area="${a.id}"><b>${a.label}</b><span>${a.desc}</span></div>`).join('')}
       </div>
@@ -170,7 +171,7 @@ export async function renderHelp() {
         <li><b>안드로이드·컴퓨터</b> — 크롬이나 엣지에서 그대로 쓰면 됩니다. 홈 화면에 추가하면 앱처럼 열립니다.</li>
         <li>오른쪽 위 「꾸미기」 › 「폰 알림」에서 「이 기기에서 알림 받기」를 누르고, 뜨는 창에서 「허용」을 누릅니다. 「시험 알림 보내기」로 잘 오는지 확인하세요. 알림은 기기마다 따로 켭니다.</li>
         <li>같은 곳에서 「아침 — 오늘 할일 정하기」 「밤 — 하루 성찰」 시각을 정하면 매일 그 시각에 알려 드립니다. 밤 알림은 그날 성찰을 이미 썼으면 오지 않습니다.</li>
-        <li>루틴마다 알림은 「계획 › 목표관리 › 루틴 세부 설정」에서 시각을 넣고 🔔 알림을 켭니다. 그날 이미 체크한 루틴은 알리지 않습니다.</li>
+        <li>루틴마다 알림은 「계획 › 루틴 관리 › 루틴 세부 설정」에서 시각을 넣고 🔔 알림을 켭니다. 그날 이미 체크한 루틴은 알리지 않습니다.</li>
       </ol>
     </section>
 
@@ -180,7 +181,7 @@ export async function renderHelp() {
       <details><summary>루틴이 너무 많아서 다 못 해요.</summary><p>실패하기 어려울 정도로 작게 줄이세요. 「독서 30분」 대신 「책 1쪽」부터 시작하면 됩니다. 66일 꾸준히 하면 습관이 됩니다.</p></details>
       <details><summary>하기 싫은 일이 자꾸 밀려요.</summary><p>가치 있는 일일수록 저항이 큽니다. 준비를 다 하려 하지 말고 타이머 5분부터 거세요.</p></details>
       <details><summary>꾸민 화면이 다른 기기에서는 달라요.</summary><p>꾸미기는 기기마다 따로 저장됩니다. 폰과 PC를 각각 편하게 맞춰 쓰세요.</p></details>
-      <details><summary>9블록과 목표관리는 어떻게 다른가요?</summary><p>9블록(「계획 › 한눈에 보기」)은 오래 붙들 관심과 올해 목표를 한 장에 보는 지도입니다. 지금까지 쓰던 연간 목표·월간 계획·루틴은 「계획 › 목표관리」에 그대로 있습니다.</p></details>
+      <details><summary>예전에 쓰던 연간 목표·월간 계획은 어디 있나요?</summary><p>9블록 이전에 쓰던 연간 목표·월간 계획은 지워지지 않고 「계획 › 관심·목표 관리」 맨 아래 「예전 기록」에 그대로 남아 있습니다. 루틴은 「계획 › 루틴 관리」에서 정합니다.</p></details>
     </section>
   </div>`;
 

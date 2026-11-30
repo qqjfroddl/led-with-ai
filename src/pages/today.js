@@ -39,7 +39,7 @@ export async function renderToday() {
             <i class="w-24px h-24px c-white sw-2_5" data-lucide="target"></i>
           </div>
           <div>
-            <a href="#/goals" class="card-title card-title-link c-accent fz-1_5rem m-0" title="루틴 고치기 — 목표관리 › 월간 데일리 루틴">오늘 루틴 <span aria-hidden="true">›</span></a>
+            <a href="#/goals" class="card-title card-title-link c-accent fz-1_5rem m-0" title="루틴 고치기 — 계획 › 루틴 관리">오늘 루틴 <span aria-hidden="true">›</span></a>
           </div>
           <button id="toggle-routines" class="btn-icon bg-transparent bd-none p-0_25rem cur-pointer">
             <i class="w-20px h-20px c-accent" data-lucide="chevron-down"></i>

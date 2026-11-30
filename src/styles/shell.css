@@ -442,3 +442,6 @@ html[data-menu] .hdr-date .date-nav-btn { width: 34px; height: 34px; }
 .tt-save { align-self: flex-end; min-height: 40px; padding: 0 1.1rem; border: 0; border-radius: 10px; background: var(--t-accent); color: var(--t-on-accent); font: inherit; font-weight: 700; cursor: pointer; }
 .tt-divider { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; font-size: .75rem; color: var(--t-muted); }
 .tt-divider::before, .tt-divider::after { content: ''; flex: 1; height: 1px; background: var(--t-line); }
+
+/* 루틴 관리(예전 목표관리): 연간 목표·월간 실천계획 카드는 관심·목표 관리로 옮겨 숨긴다 */
+.goals-legacy { display: none !important; }

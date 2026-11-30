@@ -30,7 +30,7 @@ export async function mountPushPanel(el, { userId }) {
     <div class="look-sub">매일 알림 (비우면 안 보냄)</div>
     <label class="push-time">아침 — 오늘 할일 정하기 <input type="time" data-pref="morning_time" value="${(prefs.morning_time || '').slice(0, 5)}"></label>
     <label class="push-time">밤 — 하루 성찰 <input type="time" data-pref="evening_time" value="${(prefs.evening_time || '').slice(0, 5)}"></label>
-    <p class="look-note">루틴마다 알림은 「목표관리 › 루틴 세부 설정」에서 시각과 함께 켭니다. 밤 성찰 알림은 그날 성찰을 이미 썼으면 오지 않아요.</p>`;
+    <p class="look-note">루틴마다 알림은 「계획 › 루틴 관리 › 루틴 세부 설정」에서 시각과 함께 켭니다. 밤 성찰 알림은 그날 성찰을 이미 썼으면 오지 않아요.</p>`;
 
   el.querySelector('[data-push="on"]')?.addEventListener('click', async () => {
     const r = await enablePush(userId).catch((e) => ({ ok: false, reason: 'save-failed', error: e }));

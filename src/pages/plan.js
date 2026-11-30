@@ -1,4 +1,4 @@
-// 계획 › 한눈에 보기 — 내 관심 지도(9블록) · 올해 목표 · 이번 달 실천계획 · 프로젝트 · 반복업무 (인생관리 2.0)
+// 계획 › 관심·목표 관리 — 내 관심 지도(9블록) · 올해 목표 · 이번 달 실천계획 · 프로젝트 · 반복업무 (인생관리 2.0)
 // 시안: AI-Team/_preview/인생관리_계획화면_9블록_시안_v0.2_20261128_준식.html
 // 원칙(세중·도영·소장님 2026-11-28):
 //  - 지도 칸에는 키워드·의미 한 줄·올해 목표만. 숫자·달성률·걸린 일 꼬리표 없음(지도는 나침반, 현황판 아님)
@@ -16,6 +16,7 @@ import {
   isRecurringActive, describeRepeat, formatMonthDay,
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
+import { suggestMeaning } from '../features/blockAi/blockAi.js';
 
 const INTRO_KEY = 'led-v2-intro-seen';
 const DOMAIN_LABEL = Object.fromEntries(DOMAINS.map((d) => [d.key, d.label]));
@@ -46,8 +47,8 @@ export async function renderPlan() {
     <div class="plan-page" id="plan-root">
       <header class="plan-head">
         <div>
-          <h1 class="plan-title">내 관심 지도 <span class="plan-title-sub">9블록</span></h1>
-          <p class="plan-lead">내 에너지가 갈 아홉 곳과, 거기서 나온 올해 목표·이번 달 계획·프로젝트·반복업무를 한 화면에.</p>
+          <h1 class="plan-title">관심·목표 관리</h1>
+          <p class="plan-lead">내 관심 지도(9블록)에서 올해 목표, 이번 달 실천계획, 프로젝트·반복업무까지 한 화면에서 잇습니다.</p>
         </div>
         <div class="plan-year" role="group" aria-label="연도 선택">
           <button type="button" class="plan-icon-btn" data-act="year" data-delta="-1" aria-label="이전 해">‹</button>
@@ -82,7 +83,8 @@ async function reload({ keepSelection = true } = {}) {
     S.loadError = null;
     const projectIds = S.data.projects.map((p) => p.id);
     S.taskCounts = await repo.loadOpenTaskCounts(S.profile.id, projectIds).catch(() => new Map());
-    if (!hasAnyBlock(S.data.blocks)) S.legacyGoals = await loadLegacyGoals();
+    S.legacyGoals = await loadLegacyGoals().catch(() => null);
+    S.legacyPlan = await loadLegacyPlan().catch(() => null);
   } catch (e) {
     console.error('[plan] load', e);
     S.notMigrated = !!e.notMigrated;
@@ -92,6 +94,28 @@ async function reload({ keepSelection = true } = {}) {
   if (!keepSelection) S.selected = null;
   else if (prevSel && typeof prevSel === 'string' && !S.data?.blocks.some((b) => b.id === prevSel)) S.selected = null;
   renderBody();
+}
+
+/** 예전 월간 실천계획 글(9블록 이전 방식) — 읽기 전용으로 맨 아래 「예전 기록」에 */
+async function loadLegacyPlan() {
+  const { data } = await supabase.from('monthly_plans').select('plan_content')
+    .eq('user_id', S.profile.id).eq('month_start', S.month).eq('source', 'manual').maybeSingle();
+  const text = String(data?.plan_content || '').trim();
+  return text || null;
+}
+
+/** 「예전 기록」: 9블록 이전에 쓰던 연간 목표·월간 계획 — 지우지 않고 읽기 전용(2026-11-30 소장님 결정) */
+function legacyHtml() {
+  const g = S.legacyGoals; const p = S.legacyPlan;
+  if (!g && !p) return '';
+  const goals = g ? [['self_dev', '자기계발'], ['relationship', '가족/관계'], ['work_finance', '업무/재정']]
+    .filter(([k]) => g[k]).map(([k, l]) => `<div class="plan-oldmemo-row"><span>${l}</span><p>${esc(g[k])}</p></div>`).join('') : '';
+  return `<details class="plan-card plan-legacy">
+      <summary><b>예전 기록</b> <small>9블록 이전에 쓰던 연간 목표·월간 계획 (읽기 전용)</small></summary>
+      ${goals ? `<h3>${S.year} 연간 목표</h3>${goals}` : ''}
+      ${p ? `<h3>${monthLabel(S.month)} 월간 실천계획</h3><p class="plan-legacy-text">${esc(p)}</p>` : ''}
+      <small>필요한 내용은 블록의 올해 목표·이번 달 실천계획으로 옮겨 적으세요. 이 기록은 지워지지 않습니다.</small>
+    </details>`;
 }
 
 async function loadLegacyGoals() {
@@ -136,7 +160,7 @@ function renderIntro() {
     <section class="plan-intro" aria-label="인생관리 2.0 소개">
       <div>
         <div class="plan-intro-kicker">인생관리 2.0</div>
-        <p class="plan-intro-text"><b>내 관심 지도</b>가 생겼습니다. 오래 붙들고 갈 관심 아홉 개를 적고, 거기서 올해 목표와 이번 달 계획을 이어 갑니다. 지금까지 쓴 연간 목표·월간 계획은 목표관리에 그대로 있습니다.</p>
+        <p class="plan-intro-text"><b>내 관심 지도</b>가 생겼습니다. 오래 붙들고 갈 관심 아홉 개를 적고, 거기서 올해 목표와 이번 달 계획을 이어 갑니다. 지금까지 쓴 연간 목표·월간 계획은 이 화면 맨 아래 「예전 기록」에 그대로 있습니다. 루틴은 계획 › 루틴 관리에서 정합니다.</p>
       </div>
       <button type="button" class="plan-btn plan-btn-ghost" data-act="intro-close">알겠어요</button>
     </section>`;
@@ -150,7 +174,7 @@ function renderBody() {
   if (S.notMigrated) {
     body.innerHTML = `<section class="plan-card plan-empty-state">
       <h2>내 관심 지도를 준비하고 있습니다</h2>
-      <p>인생관리 2.0 공개와 함께 열립니다. 지금까지 쓴 목표와 계획은 <a href="#/goals">목표관리</a>에서 그대로 보실 수 있어요.</p>
+      <p>인생관리 2.0 공개와 함께 열립니다. 지금까지 쓴 루틴은 <a href="#/goals">루틴 관리</a>에서 그대로 보실 수 있어요.</p>
     </section>`;
     return;
   }
@@ -179,7 +203,7 @@ function firstUseHtml() {
   const legacy = S.legacyGoals;
   const legacyHtml = legacy ? `
     <div class="plan-oldmemo">
-      <b>예전에 쓴 ${S.year} 연간 목표 (목표관리에 그대로 있습니다)</b>
+      <b>예전에 쓴 ${S.year} 연간 목표</b>
       ${[['self_dev', '자기계발'], ['relationship', '가족/관계'], ['work_finance', '업무/재정']]
         .filter(([k]) => legacy[k]).map(([k, l]) => `<div class="plan-oldmemo-row"><span>${l}</span><p>${esc(legacy[k])}</p></div>`).join('')}
       <small>블록을 만든 뒤, 칸을 눌러 여기서 골라 올해 목표로 적을 수 있습니다.</small>
@@ -239,8 +263,9 @@ function filledHtml() {
     </div>
     <section class="plan-card plan-routine-note">
       <h2 class="plan-card-title">월간 데일리 루틴</h2>
-      <p class="plan-card-sub">루틴은 블록과 따로 둡니다. <a href="#/goals">목표관리</a>에서 지금처럼 쓰시면 됩니다.</p>
-    </section>`;
+      <p class="plan-card-sub">루틴은 블록과 따로 둡니다. <a href="#/goals">계획 › 루틴 관리</a>에서 정합니다.</p>
+    </section>
+    ${legacyHtml()}`;
 }
 
 function selectedDomainAttr() {
@@ -352,6 +377,11 @@ function blockEditFormHtml(b) {
     <div class="plan-dhead-dom">${DOMAIN_LABEL[b.domain]}</div>
     <input name="keyword" maxlength="${LIMITS.keyword}" value="${esc(b.keyword)}" aria-label="키워드" required>
     <input name="meaning" maxlength="${LIMITS.meaning}" value="${esc(b.meaning || '')}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄">
+    <div class="plan-ai" data-ai-host>
+      <button type="button" class="plan-ai-btn" data-act="ai-meaning"><i data-lucide="sparkles" aria-hidden="true"></i>AI 추천</button>
+      <span class="plan-ai-note">키워드를 적고 누르면 한 줄 후보 3개를 드립니다</span>
+      <div class="plan-ai-list" aria-live="polite"></div>
+    </div>
     <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
   </form>`;
 }
@@ -362,6 +392,11 @@ function newBlockFormHtml({ domain, position }) {
     <form data-form="new-block" data-domain="${domain}" data-pos="${position}" class="plan-form">
       <input name="keyword" maxlength="${LIMITS.keyword}" placeholder="${esc(firstPlaceholder(domain, position))}" aria-label="키워드" required autocomplete="off">
       <input name="meaning" maxlength="${LIMITS.meaning}" placeholder="${PROMPTS.meaning} (선택)" aria-label="의미 한 줄" autocomplete="off">
+    <div class="plan-ai" data-ai-host>
+      <button type="button" class="plan-ai-btn" data-act="ai-meaning"><i data-lucide="sparkles" aria-hidden="true"></i>AI 추천</button>
+      <span class="plan-ai-note">키워드를 적고 누르면 한 줄 후보 3개를 드립니다</span>
+      <div class="plan-ai-list" aria-live="polite"></div>
+    </div>
       <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="close">취소</button><button type="submit" class="plan-btn">블록 만들기</button></div>
     </form>`;
 }
@@ -429,6 +464,25 @@ function unlinkedHtml() {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 이벤트
+// 9블록 「의미 한 줄」 AI 추천 — 후보만 보여 주고, 고르면 입력칸에 채운다(저장은 사람이)
+async function aiMeaning(btn) {
+  const form = btn.closest('form');
+  const host = btn.closest('[data-ai-host]');
+  const list = host.querySelector('.plan-ai-list');
+  const note = host.querySelector('.plan-ai-note');
+  const keyword = form?.keyword?.value.trim();
+  if (!keyword) { note.textContent = '키워드를 먼저 적어 주세요'; form?.keyword?.focus(); return; }
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  note.textContent = '문장을 고르는 중…';
+  list.innerHTML = '';
+  const r = await suggestMeaning({ domain: form.dataset.domain, keyword, meaning: form.meaning?.value || '' });
+  btn.disabled = false; btn.removeAttribute('aria-busy');
+  if (!r.ok) { note.textContent = r.message; return; }
+  list.innerHTML = r.suggestions.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('');
+  note.textContent = `골라서 내 말로 고쳐 쓰세요${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : ''}`;
+  btn.lastChild.textContent = '다른 후보';
+}
+
 function onClick(e) {
   const t = e.target.closest('[data-act]');
   if (!t || t.tagName === 'SELECT' || S.busy) return;
@@ -457,6 +511,12 @@ function onClick(e) {
     focusDetail();
   } else if (act === 'goal-close') { S.editing = `goal-close:${t.dataset.status}`; renderBody(); focusDetail(); }
   else if (act === 'block-release') releaseSelected();
+  else if (act === 'ai-meaning') aiMeaning(t);
+  else if (act === 'ai-pick') {
+    const form = t.closest('form');
+    if (form?.meaning) { form.meaning.value = t.dataset.text; form.meaning.focus(); form.meaning.select?.(); }
+    t.closest('.plan-ai-list')?.querySelectorAll('[data-act="ai-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
+  }
   else if (act === 'unlink') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, null), '블록에서 뗐습니다');
 }
 

@@ -12,10 +12,11 @@ export async function renderGoals() {
   const html = `
     <div class="card">
       <div class="card-header">
-        <div class="card-title">목표 관리</div>
+        <div class="card-title">루틴 관리</div>
       </div>
       <p class="c-var--text-secondary mb-1_5rem">
-        연간 목표 및 월간 실천계획을 관리합니다.
+        아침·낮·밤의 문을 여는 모닝·데이·나이트 루틴을 정하는 곳입니다(책 10장). 정한 루틴은 '오늘' 화면 맨 위에 나타납니다.
+        올해 목표와 월 실천계획은 <a href="#/plan">계획 › 관심·목표 관리</a>에서 9블록과 함께 씁니다.
       </p>
     </div>
 
@@ -333,8 +334,8 @@ export async function renderGoals() {
       </div>
     </div>
 
-    <!-- 연간 목표 -->
-    <div class="card bg-accent-soft bd-2px-solid-accent sh-0-8px-24px-rgba42_38_34_0_07 mt-1_5rem">
+    <!-- 연간 목표 — 인생관리 2.0에서는 관심·목표 관리(9블록)로 옮김. 기존 동작이 깨지지 않게 숨기기만 한다(예전 기록은 관심·목표 관리 맨 아래) -->
+    <div class="goals-legacy card bg-accent-soft bd-2px-solid-accent sh-0-8px-24px-rgba42_38_34_0_07 mt-1_5rem">
       <div class="card-header bdb-2px-solid-accent-line pb-1rem mb-1_25rem">
         <div class="d-flex ai-center jc-space-between">
           <div class="d-flex ai-center gap-0_75rem fx-1">
@@ -538,8 +539,8 @@ export async function renderGoals() {
       </div>
     </div>
 
-    <!-- 월간 실천계획 -->
-    <div class="card bg-success-soft bd-2px-solid-accent sh-0-8px-24px-rgba42_38_34_0_07 mt-1_5rem">
+    <!-- 월간 실천계획 — 위와 같은 이유로 숨김 -->
+    <div class="goals-legacy card bg-success-soft bd-2px-solid-accent sh-0-8px-24px-rgba42_38_34_0_07 mt-1_5rem">
       <div class="card-header bdb-2px-solid-accent-line pb-1rem mb-1_25rem">
         <div class="d-flex ai-center jc-space-between">
           <div class="d-flex ai-center gap-0_75rem">
