@@ -51,3 +51,24 @@ test('하루 고정 알림: 아침 계획 / 밤 성찰(이미 썼으면 안 보�
   const evening = planReminders({ now: at('2026-11-30T13:02:00Z'), prefs, hasReflection: (u) => u === 'u2' });
   assert.deepEqual(evening.map((o) => [o.user_id, o.kind]), [['u1', 'evening']]);
 });
+
+import { planTodoReminders } from '../api/_lib/push-rules.js';
+
+test('할일 시각 알림: 시각-몇 분 전, 5분 창, 오늘만, 끝낸 일·알림 없는 일 제외', () => {
+  const now = new Date('2026-11-30T04:50:00Z'); // 13:50 KST
+  const T = (id, due_time, remind_before, extra = {}) => ({ id, user_id: 'u1', title: '고객사 미팅', date: '2026-11-30', due_time, remind_before, is_done: false, ...extra });
+  const r = planTodoReminders({ now, todos: [
+    T('a', '14:00:00', 10),          // 13:50 → 보냄
+    T('b', '14:00:00', 0),           // 14:00 → 아직
+    T('c', '13:00:00', 50),          // 12:10 → 지남
+    T('d', '14:00:00', 10, { is_done: true }),
+    T('e', '14:00:00', null),
+    T('f', '14:00:00', 10, { date: '2026-12-01' }),
+    T('g', '00:10:00', 30),          // 전날로 넘어감 → 안 보냄
+  ] });
+  assert.deepEqual(r.map((x) => x.ref), ['a@14:00-10']);
+  assert.equal(r[0].title, '14:00 고객사 미팅');
+  assert.equal(r[0].body, '10분 뒤 시작해요');
+  const r2 = planTodoReminders({ now: new Date('2026-11-30T05:02:00Z'), todos: [T('b', '14:00', 0), T('h', '15:00', 60)] });
+  assert.deepEqual(r2.map((x) => [x.ref, x.body]), [['b@14:00-0', '지금 시작할 시간이에요'], ['h@15:00-60', '1시간 뒤 시작해요']]);
+});

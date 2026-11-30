@@ -15,6 +15,7 @@ import { mountQuote } from '../features/quotes/index.js';
 import { mountTodayTimer } from '../shell/todayTimer.js';
 import { mountRoutineExtras, checkReflectionLinked } from '../shell/todayRoutineExtras.js';
 import { progressStep, isProgressMode, setTodoStarted } from '../shell/todoProgress.js';
+import { mountTodoTimePanel, timeBadgeHtml } from '../shell/todoTime.js';
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -351,7 +352,7 @@ export async function renderToday() {
     <div id="todo-date-overlay" class="date-overlay hidden pos-fixed ins-0 bg-rgba42_38_34_0_35 bf-blur6px d-none ai-center jc-center z-2000 p-1rem">
       <div id="todo-date-modal" class="date-modal bg-surface br-1rem sh-0-20px-40px-rgba42_38_34_0_18 w-min400px_90vw maxh-90vh ov-hidden d-flex fd-column">
         <div class="date-modal-header d-flex jc-space-between ai-center p-1_25rem bdb-1px-solid-line">
-          <span class="fwt-700 fz-1_125rem c-text">날짜 선택</span>
+          <span class="fwt-700 fz-1_125rem c-text">날짜·시간</span>
           <button id="todo-date-close" class="date-close-btn bg-none bd-none cur-pointer p-0_25rem br-4px d-flex ai-center jc-center tr-all-0_2s c-muted">
             <i class="w-20px h-20px" data-lucide="x"></i>
           </button>
@@ -861,6 +862,7 @@ function renderTodos(todosList, date, profile, timezone) {
               ${todo.priority ? `<span class="fz-0_7rem p-0_15rem-0_4rem br-4px fwt-600 fs-0" style="${todo.priority === 3 ? 'background: var(--t-danger-soft); color: var(--t-danger);' : todo.priority === 2 ? 'background: var(--t-warn-soft); color: var(--t-warn);' : 'background: var(--t-accent-soft); color: var(--t-accent);'}">P${todo.priority}</span>` : ''}
               ${todo.project_task_id ? `<span class="fz-0_7rem p-0_15rem-0_4rem br-4px fwt-600 fs-0 bg-accent-soft c-accent d-inline-flex ai-center gap-0_25rem"><i class="w-12px h-12px" data-lucide="folder-kanban"></i>프로젝트${todo.project_task?.project?.name ? `: ${todo.project_task.project.name}` : ''}</span>` : ''}
               ${todo.recurring_task_id ? '<span class="fz-0_7rem p-0_15rem-0_4rem br-4px fwt-600 fs-0 bg-accent2-soft c-accent2 d-inline-flex ai-center gap-0_25rem"><i class="w-12px h-12px" data-lucide="repeat"></i>반복업무</span>' : ''}
+              ${timeBadgeHtml(todo)}
               <span class="todo-title" data-todo-title="${todo.id}" style="${todo.is_done ? 'text-decoration: line-through; color: var(--t-muted2);' : ''} ${!isReadOnly && !todo.is_done ? 'cursor: pointer;' : ''}">${todo.title}</span>
               ${todoDeadline ? `<span class="fz-0_7rem c-muted fs-0 ws-nowrap">📅 ${todo.due_date ? todoDeadline : `~${todoDeadline}`}</span>` : ''}
               ${deadlineBadge}
@@ -870,7 +872,7 @@ function renderTodos(todosList, date, profile, timezone) {
           ${isProcessed ? (todo.carried_over_at ? '<span class="fz-0_75rem c-success p-0_25rem-0_5rem bg-success-soft br-4px">→ 오늘로 이동됨</span>' : '<span class="fz-0_75rem c-danger p-0_25rem-0_5rem bg-danger-soft br-4px">× 포기함</span>') : ''}
           ${!isReadOnly ? `
             ${!isEditing ? `
-              <button class="move-todo-date-btn bg-transparent bd-none c-accent cur-pointer p-0_25rem" data-move-todo-date="${todo.id}" title="날짜 이동">
+              <button class="move-todo-date-btn bg-transparent bd-none c-accent cur-pointer p-0_25rem" data-move-todo-date="${todo.id}" title="날짜·시간" aria-label="날짜·시간(알림)">
                 <i class="w-18px h-18px" data-lucide="calendar"></i>
               </button>
               <button class="duplicate-todo-btn bg-transparent bd-none c-success cur-pointer p-0_25rem" data-duplicate-todo="${todo.id}" title="복제">
@@ -1495,6 +1497,11 @@ function bindTodoEvents(date, profile, timezone) {
       if (isExistingTodo || editingTodoId) return;
       const todoId = target.getAttribute('data-move-todo-date');
       openTodoDatePicker(todoId, todo?.date || date, date, profile, timezone);
+      // 창 맨 위에 시간·알림 칸(인생관리 2.0)
+      mountTodoTimePanel(todo, {
+        close: () => document.getElementById('todo-date-close')?.click(),
+        onSaved: () => loadTodos(date, profile, timezone),
+      });
       return;
     }
 

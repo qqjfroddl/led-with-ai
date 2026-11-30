@@ -3,7 +3,7 @@
 // 환경변수: PUSH_TICK_SECRET(호출 인증), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL|VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 import webpush from 'web-push';
 import { timingSafeEqual } from 'node:crypto';
-import { planReminders, clockIn } from './_lib/push-rules.js';
+import { planReminders, planTodoReminders, clockIn } from './_lib/push-rules.js';
 
 const json = (res, code, body) => { res.statusCode = code; res.setHeader('content-type', 'application/json; charset=utf-8'); res.end(JSON.stringify(body)); };
 
@@ -67,15 +67,20 @@ const TIMER_STALE_MS = 10 * 60 * 1000;
 
 export async function tick({ now = new Date(), c = config(), db = rest(c), send = webpush.sendNotification.bind(webpush), onlyUser = null, test = false } = {}) {
   // 대상 후보: 알림 켠 루틴 설정 + 하루 고정 알림을 둔 사람 + 끝난 집중 타이머
-  const [settings, prefs, alarms] = test ? [[], [], []] : await Promise.all([
+  // 할일 알림은 오늘(서울 기준 앞뒤 하루까지 — 다른 시간대 사용자도 잡히게) 알림을 건 미완료 할일만
+  const near = [-1, 0, 1].map((k) => clockIn(new Date(now.getTime() + k * 86400000), 'Asia/Seoul').date);
+  const [settings, prefs, alarms, timedTodos] = test ? [[], [], [], []] : await Promise.all([
     db.get('routine_settings?remind=eq.true&select=user_id,slot,title,time_of_day'),
     db.get('notification_prefs?select=user_id,morning_time,evening_time&or=(morning_time.not.is.null,evening_time.not.is.null)'),
     db.take(`focus_alarms?due_at=lte.${encodeURIComponent(now.toISOString())}&select=user_id,due_at,title,minutes`).catch((e) => {
       console.warn('[push-tick] 타이머 알림 읽기 실패', e.message); return []; // 테이블이 아직 없어도 다른 알림은 보낸다
     }),
+    db.get(`todos?remind_before=not.is.null&due_time=not.is.null&is_done=eq.false&deleted_at=is.null&carried_over_at=is.null&skipped_at=is.null&date=in.(${near.join(',')})&select=id,user_id,title,date,due_time,remind_before,is_done`).catch((e) => {
+      console.warn('[push-tick] 할일 알림 읽기 실패', e.message); return []; // 칸이 아직 없어도 다른 알림은 보낸다
+    }),
   ]);
   const freshAlarms = alarms.filter((a) => now - new Date(a.due_at) <= TIMER_STALE_MS);
-  const users = [...new Set([...settings.map((s) => s.user_id), ...prefs.map((p) => p.user_id), ...freshAlarms.map((a) => a.user_id)])];
+  const users = [...new Set([...settings.map((s) => s.user_id), ...prefs.map((p) => p.user_id), ...freshAlarms.map((a) => a.user_id), ...timedTodos.map((t) => t.user_id)])];
   if (onlyUser) users.splice(0, users.length, onlyUser);
   if (!users.length) return { picked: 0, sent: 0 };
 
@@ -108,7 +113,7 @@ export async function tick({ now = new Date(), c = config(), db = rest(c), send 
       user_id: a.user_id, kind: 'timer', ref: a.due_at, day: clockIn(now, tz.get(a.user_id)).date, once: true,
       title: a.title ? `⏰ 「${a.title}」 ${a.minutes ? `${a.minutes}분 ` : ''}끝` : `⏰ 집중 ${a.minutes ? `${a.minutes}분 ` : ''}끝`,
       body: a.title ? '다 끝났으면 체크해 주세요.' : '잠깐 쉬고 다음 일로 넘어가세요.', url: '/#/today',
-    })), ...planReminders({
+    })), ...planTodoReminders({ now, todos: timedTodos.filter((t) => tSet.has(t.user_id)), tzOf: (u) => tz.get(u) }), ...planReminders({
       now,
       settings: settings.filter((s) => tSet.has(s.user_id)),
       prefs: prefs.filter((p) => tSet.has(p.user_id)),

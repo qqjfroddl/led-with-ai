@@ -92,3 +92,13 @@ test('타이머 알림 표가 없어도 루틴 알림은 보냄', async () => {
   const r = await tick({ now, c, db, send: async () => {} });
   assert.equal(r.picked, 1);
 });
+
+test('할일 알림: 기기로 한 번만 보낸다(push_log)', async () => {
+  const t = base(); t.routine_settings = [];
+  t.todos = [{ id: 'td1', user_id: 'u1', title: '고객사 미팅', date: '2026-11-30', due_time: '22:10:00', remind_before: 10, is_done: false }];
+  const db = fakeDb(t); const got = [];
+  const send = async (sub, payload) => { got.push(JSON.parse(payload).title); };
+  assert.deepEqual(await tick({ now, c, db, send }), { picked: 1, sent: 2 }); // 22:01 KST, 22:10의 10분 전
+  assert.equal(got[0], '22:10 고객사 미팅');
+  assert.deepEqual(await tick({ now: new Date('2026-11-30T13:02:00Z'), c, db, send }), { picked: 0, sent: 0 });
+});

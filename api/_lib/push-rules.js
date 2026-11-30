@@ -67,3 +67,36 @@ export function planReminders({ now, settings = [], prefs = [], tzOf = () => 'As
   return out;
 }
 
+
+/** 알림 문구에 쓸 「몇 분 전」 */
+function beforeLabel(m) {
+  if (!m) return '지금 시작할 시간이에요';
+  if (m % 60 === 0) return `${m / 60}시간 뒤 시작해요`;
+  return `${m}분 뒤 시작해요`;
+}
+
+/**
+ * 할일 시각 알림(2026-11-30): 오늘 할일 중 「시각 - remind_before분」이 지금(5분 창)인 것.
+ * 알림 시각이 자정 전으로 넘어가면(예 00:10에 30분 전) 보내지 않는다 — 날짜가 바뀌는 알림은 다루지 않는다.
+ * @param {{now: Date, todos: Array<{id,user_id,title,date,due_time,remind_before,is_done}>, tzOf: (u)=>string}} p
+ */
+export function planTodoReminders({ now, todos = [], tzOf = () => 'Asia/Seoul' }) {
+  const out = [];
+  for (const t of todos) {
+    if (t.is_done || t.remind_before == null) continue;
+    const due = toMinutes(t.due_time);
+    if (due == null) continue;
+    const { date, minutes } = clockIn(now, tzOf(t.user_id));
+    if (t.date !== date) continue;
+    const target = due - Number(t.remind_before);
+    if (target < 0) continue;
+    const d = minutes - target;
+    if (d < 0 || d >= WINDOW_MIN) continue;
+    const hhmm = String(t.due_time).slice(0, 5);
+    out.push({
+      user_id: t.user_id, kind: 'todo', ref: `${t.id}@${hhmm}-${t.remind_before}`, day: date,
+      title: `${hhmm} ${t.title}`, body: beforeLabel(Number(t.remind_before)), url: '/#/today',
+    });
+  }
+  return out;
+}

@@ -422,3 +422,23 @@ html[data-menu] .hdr-date .date-nav-btn { width: 34px; height: 34px; }
   html[data-menu] .hdr-date .date-display-btn { font-size: 1.2rem; padding: .15rem .2rem; }
   html[data-menu] .hdr-date .date-nav-btn { width: 26px; height: 30px; }
 }
+
+/* 할일 시각·알림 (2026-11-30) — 제목 앞 「🔔 14:00」, 날짜·시간 창 맨 위 시간·알림 칸 */
+.todo-time { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 1px 7px; border-radius: 999px; background: var(--t-accent-soft); color: var(--t-accent); font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.todo-time.is-done { background: var(--t-bg2); color: var(--t-muted); }
+.todo-time .todo-time-bell, .todo-time svg { width: 12px; height: 12px; }
+.tt-panel { display: flex; flex-direction: column; gap: .6rem; margin-bottom: 1rem; }
+.tt-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.tt-label { flex: 0 0 2.6rem; font-size: .85rem; font-weight: 700; color: var(--t-text2); }
+.tt-time { font: inherit; font-size: 1.05rem; font-weight: 600; color: var(--t-text); background: var(--t-surface); border: 1.5px solid var(--t-line2); border-radius: 10px; padding: .4rem .6rem; min-height: 42px; }
+.tt-time:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 1px; }
+.tt-clear { font: inherit; font-size: .78rem; color: var(--t-muted); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.tt-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.tt-chip { min-height: 34px; padding: 0 .7rem; border: 1px solid var(--t-line2); border-radius: 999px; background: var(--t-surface); color: var(--t-text2); font: inherit; font-size: .82rem; cursor: pointer; }
+.tt-chip[aria-pressed="true"] { background: var(--t-text); border-color: var(--t-text); color: var(--t-on-ink); }
+.tt-chip:disabled { opacity: .45; cursor: not-allowed; }
+.tt-chip:focus-visible, .tt-save:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+.tt-note { margin: 0; font-size: .72rem; color: var(--t-muted); }
+.tt-save { align-self: flex-end; min-height: 40px; padding: 0 1.1rem; border: 0; border-radius: 10px; background: var(--t-accent); color: var(--t-on-accent); font: inherit; font-weight: 700; cursor: pointer; }
+.tt-divider { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; font-size: .75rem; color: var(--t-muted); }
+.tt-divider::before, .tt-divider::after { content: ''; flex: 1; height: 1px; background: var(--t-line); }
