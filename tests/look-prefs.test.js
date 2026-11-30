@@ -152,3 +152,12 @@ test('두 줄 폭 나누기: 30~70%, 기본 50', () => {
   assert.equal(clampSplit('x'), 50);
   assert.equal(normalizeLook({ split: 61.6 }).split, 62);
 });
+
+test('체크 모양: 진행중이 맨 앞·기본, v1의 basic은 한 번만 진행중으로', async () => {
+  const { CHECKS } = await import('../src/shell/lookPrefs.js');
+  assert.equal(CHECKS[0].id, 'progress');
+  assert.equal(normalizeLook(null).check, 'progress');
+  assert.equal(normalizeLook({ check: 'basic' }).check, 'progress');          // v 없음 = v1 저장값
+  assert.equal(normalizeLook({ v: 1, check: 'stamp' }).check, 'stamp');       // 직접 고른 건 그대로
+  assert.equal(normalizeLook({ v: 2, check: 'basic' }).check, 'basic');       // 옮긴 뒤 다시 고른 체크는 존중
+});

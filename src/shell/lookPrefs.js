@@ -3,7 +3,7 @@
 // 시안: AI-Team/_preview/인생관리_오늘화면꾸미기_시안.html (v11, 소장님 확인 2026-11-28)
 
 export const LOOK_KEY = 'led-look';
-export const LOOK_VERSION = 1;
+export const LOOK_VERSION = 2; // 2: 체크 기본값 basic → progress (2026-11-30)
 
 /** 포인트 색 6 — 테마 위에 덮어쓴다. light/dark 두 값(밤 테마에서 읽히게) */
 export const ACCENTS = [
@@ -16,12 +16,12 @@ export const ACCENTS = [
 ];
 
 export const CHECKS = [
-  { id: 'basic', label: '기본', sample: '✓' },
+  // 교안 방식: 한 번 누르면 ／ 진행중, 또 누르면 ✕ 완료(할일만). 2026-11-30 소장님 피드백 — 맨 앞·기본값
+  { id: 'progress', label: '진행중', sample: '／✕' },
+  { id: 'basic', label: '체크', sample: '✓' },
   { id: 'stamp', label: '도장', sample: '㊞' },
   { id: 'heart', label: '하트', sample: '♥' },
   { id: 'star', label: '별', sample: '★' },
-  // 교안 방식: 한 번 누르면 ／ 진행중, 또 누르면 ✕ 완료(할일만). 2026-11-30 소장님 피드백
-  { id: 'progress', label: '진행중', sample: '／✕' },
 ];
 
 /** 오늘 화면 카드. widget = 켜고 끄는 부가 카드 */
@@ -39,7 +39,7 @@ export const DEFAULT_LOOK = Object.freeze({
   menu: 'side',      // PC: side(왼쪽 사이드바) | top(위 가로 메뉴) — 소장님 결정 2026-11-28
   mmenu: 'bottom',   // 폰: bottom(아래 탭) | top
   accent: null,      // null = 테마 기본 포인트
-  check: 'basic',
+  check: 'progress', // 2026-11-30 소장님: 진행중을 기본으로
   bigDate: false,
   cols: 2,           // 컴퓨터(폭 900px 이상) 오늘 화면 칸 수(1|2)
   timerPlay: true,
@@ -83,7 +83,8 @@ export function normalizeLook(raw) {
     menu: oneOf(raw.menu, ['side', 'top'], d.menu),
     mmenu: oneOf(raw.mmenu, ['bottom', 'top'], d.mmenu),
     accent: ACCENTS.some((a) => a.id === raw.accent) ? raw.accent : null,
-    check: oneOf(raw.check, CHECKS.map((c) => c.id), d.check),
+    // v1 저장값의 'basic'은 고른 게 아니라 옛 기본값이었다 → 한 번만 새 기본(progress)으로 옮긴다
+    check: (raw.v ?? 1) < 2 && raw.check === 'basic' ? d.check : oneOf(raw.check, CHECKS.map((c) => c.id), d.check),
     bigDate: raw.bigDate === true,
     cols: raw.cols === 1 ? 1 : 2,
     mcols: raw.mcols === 1 ? 1 : 2,
