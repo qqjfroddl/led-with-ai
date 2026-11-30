@@ -1,5 +1,6 @@
 // 주간 리포트 페이지
 import { toast } from '../utils/toast.js';
+import { mountWeekReview } from '../features/reviewCalendar/reviewCalendar.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getWeekStart, getToday } from '../utils/date.js';
@@ -79,6 +80,9 @@ export async function renderReports() {
   const html = `
     <!-- 주차 선택 -->
     ${weekSelectorHtml}
+
+    <!-- 인생관리 2.0: 날짜별 해낸 일 (2026-11-30) -->
+    <div id="review-calendar-host"></div>
     
     ${statsError 
       ? `<div class="card bg-danger-soft bd-2px-solid-danger p-1_5rem mb-1_5rem">
@@ -136,6 +140,7 @@ export async function renderReports() {
       html,
       onMount: async () => {
         try {
+          mountWeekReview(document.getElementById('review-calendar-host'), { userId: profile.id, weekStart: selectedWeekStart, today: getToday(timezone) }).catch((e) => console.error('[리뷰 달력]', e));
           // 주차 선택 초기화 (selectedWeekStart와 timezone 전달)
           initWeekSelector((weekStart) => {
             setSelectedWeek(weekStart);

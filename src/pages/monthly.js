@@ -1,5 +1,6 @@
 // 월간 리포트 페이지
 import { toast } from '../utils/toast.js';
+import { mountMonthReview } from '../features/reviewCalendar/reviewCalendar.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getMonthStart, getToday } from '../utils/date.js';
@@ -79,6 +80,9 @@ export async function renderMonthly() {
   const html = `
     <!-- 월 선택 -->
     ${monthSelectorHtml}
+
+    <!-- 인생관리 2.0: 이번 달 달력 (2026-11-30) -->
+    <div id="review-calendar-host"></div>
     
     ${statsError 
       ? `<div class="card bg-danger-soft bd-2px-solid-danger p-1_5rem mb-1_5rem">
@@ -136,6 +140,7 @@ export async function renderMonthly() {
       html,
       onMount: async () => {
         try {
+          mountMonthReview(document.getElementById('review-calendar-host'), { userId: profile.id, monthStart: selectedMonthStart, today: getToday(timezone) }).catch((e) => console.error('[리뷰 달력]', e));
           // 월 선택 초기화 (selectedMonthStart와 timezone 전달)
           initMonthSelector((monthStart) => {
             setSelectedMonth(monthStart);
