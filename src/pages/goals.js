@@ -123,13 +123,17 @@ export async function renderGoals() {
 
       <!-- 편집 모드 -->
       <div class="d-none" id="routines-edit-mode">
-        <label class="routine-split-row" for="weekend-split-toggle">
-          <input type="checkbox" id="weekend-split-toggle" />
+        <div class="routine-split-row routine-days" role="radiogroup" aria-labelledby="routine-days-title">
           <span class="routine-split-text">
-            <b>주말 루틴 따로 쓰기</b>
-            <span>켜면 위 루틴은 월~금에만, 주말 루틴은 토·일에만 오늘 화면에 나오고 실천율도 그 요일만 셉니다. 끄면 모든 루틴을 매일 셉니다.</span>
+            <b id="routine-days-title">루틴 하는 날</b>
+            <span class="routine-days-opts">
+              <label><input type="radio" name="routine-days" value="daily" /> 매일</label>
+              <label><input type="radio" name="routine-days" value="weekdays" /> 주중만 <small>(주말은 쉼)</small></label>
+              <label><input type="radio" name="routine-days" value="split" /> 주중·주말 따로</label>
+            </span>
+            <span id="routine-days-note"></span>
           </span>
-        </label>
+        </div>
         <div class="routine-set-label d-none" id="weekday-edit-label">주중 루틴 <span>월~금</span></div>
         <div class="d-grid gtc-1fr-1fr-1fr gap-2rem mb-1_5rem">
           <!-- 모닝루틴 입력 -->
@@ -721,6 +725,13 @@ export async function renderGoals() {
       // 주말 루틴 따로 쓰기 (monthly_plans.daily_routines.weekend_split / weekend.{morning,daytime,night})
       // 켜면 위 루틴은 주중(월~금)에만, 주말 루틴은 토·일에만 due — routines.schedule.day_type으로 판정
       let weekendSplit = false;
+      let weekendRest = false; // 주중만(주말은 쉼) — weekend_split + weekend_rest. 주말에는 해야 할 루틴이 0이라 실천율에서 빠진다(2026-12-01)
+      const DAYS_NOTE = {
+        daily: '모든 루틴을 매일 오늘 화면에 보이고 실천율도 매일 셉니다.',
+        weekdays: '루틴을 월~금에만 보이고 실천율도 그날만 셉니다. 토·일은 루틴이 없어 실천율에서 빠집니다.',
+        split: '위 루틴은 월~금에, 주말 루틴은 토·일에만 보이고 실천율도 그 요일만 셉니다.',
+      };
+      const daysMode = () => (!weekendSplit ? 'daily' : weekendRest ? 'weekdays' : 'split');
       let wkRoutines = { morning: [], daytime: [], night: [] };
       let isEditMode = false;
 
@@ -732,20 +743,25 @@ export async function renderGoals() {
         const w = (daily && daily.weekend) || {};
         return { morning: w.morning || [], daytime: w.daytime || [], night: w.night || [] };
       }
+      /** 실제로 하는 주말 루틴 — 「주중만」이면 보관해 둔 주말 목록이 있어도 없음 */
+      const activeWeekend = (daily) => (daily?.weekend_rest ? { morning: [], daytime: [], night: [] } : readWeekend(daily));
       function updateRoutineMonthLabel() {
         const el = document.getElementById('routine-month-label');
         if (!el) return;
         const monthNum = parseInt(today.substring(5, 7));
-        el.textContent = weekendSplit ? `${monthNum}월 주중·주말 루틴` : `${monthNum}월 매일 실천할 루틴`;
+        el.textContent = { daily: `${monthNum}월 매일 실천할 루틴`, weekdays: `${monthNum}월 주중(월~금) 루틴 · 주말은 쉼`, split: `${monthNum}월 주중·주말 루틴` }[daysMode()];
       }
       function applySplitVisibility() {
         const show = (id, on) => document.getElementById(id)?.classList.toggle('d-none', !on);
+        const both = weekendSplit && !weekendRest;
         show('weekday-view-label', weekendSplit);
-        show('weekend-view-block', weekendSplit);
+        show('weekend-view-block', both);
         show('weekday-edit-label', weekendSplit);
-        show('weekend-edit-block', weekendSplit);
-        const t = document.getElementById('weekend-split-toggle');
-        if (t) t.checked = weekendSplit;
+        show('weekend-edit-block', both);
+        const mode = daysMode();
+        document.querySelectorAll('input[name="routine-days"]').forEach((r) => { r.checked = r.value === mode; });
+        const note = document.getElementById('routine-days-note');
+        if (note) note.textContent = DAYS_NOTE[mode];
         updateRoutineMonthLabel();
       }
 
@@ -772,6 +788,7 @@ export async function renderGoals() {
             daytimeRoutines = data.daily_routines.daytime || [];
             nightRoutines = data.daily_routines.night || [];
             weekendSplit = !!data.daily_routines.weekend_split;
+            weekendRest = weekendSplit && !!data.daily_routines.weekend_rest;
             wkRoutines = readWeekend(data.daily_routines);
           }
 
@@ -1003,6 +1020,7 @@ export async function renderGoals() {
         // Enter 키로 다음 필드 추가
         const input = inputGroup.querySelector('.routine-input');
         input.addEventListener('keydown', (e) => {
+          if (e.isComposing || e.keyCode === 229) return; // 한글 조합 중 엔터는 맥 크롬에서 한 번 더 온다 — 두 번 처리 방지(2026-12-01)
           if (e.key === 'Enter') {
             e.preventDefault();
             const currentValue = input.value.trim();
@@ -1208,12 +1226,14 @@ export async function renderGoals() {
         const readList = (type) => Array.from(document.querySelectorAll(`#${type}-routines-list .routine-input`))
           .map((input) => input.value.trim())
           .filter((v) => v.length > 0);
-        const newSplit = !!document.getElementById('weekend-split-toggle')?.checked;
+        const newMode = document.querySelector('input[name="routine-days"]:checked')?.value || daysMode();
+        const newSplit = newMode !== 'daily';
+        const newRest = newMode === 'weekdays';
         const newWk = { morning: readList('wk-morning'), daytime: readList('wk-daytime'), night: readList('wk-night') };
 
         // 유효성 검사
         const weekdayEmpty = newMorningRoutines.length === 0 && newDaytimeRoutines.length === 0 && newNightRoutines.length === 0;
-        if (weekdayEmpty && !(newSplit && hasAny(newWk))) {
+        if (weekdayEmpty && !(newSplit && !newRest && hasAny(newWk))) {
           toast('최소 1개의 루틴을 입력해주세요.');
           return;
         }
@@ -1224,7 +1244,8 @@ export async function renderGoals() {
           daytime: newDaytimeRoutines,
           night: newNightRoutines,
           weekend_split: newSplit,
-          weekend: newWk
+          weekend_rest: newRest,
+          weekend: newWk // 「주중만」·「매일」로 바꿔도 주말 목록은 지우지 않고 보관(다시 「따로」로 오면 그대로)
         };
 
         try {
@@ -1404,7 +1425,7 @@ export async function renderGoals() {
           queue(morning, 'morning', mainDayType);
           queue(night, 'night', mainDayType);
           queue(daytime, 'daytime', mainDayType);
-          if (split) {
+          if (split && !dailyRoutines.weekend_rest) {
             queue(weekend.morning || [], 'morning', 'weekend');
             queue(weekend.night || [], 'night', 'weekend');
             queue(weekend.daytime || [], 'daytime', 'weekend');
@@ -1526,7 +1547,7 @@ export async function renderGoals() {
               (routines.morning && routines.morning.length > 0) ||
               (routines.daytime && routines.daytime.length > 0) ||
               (routines.night && routines.night.length > 0) ||
-              (routines.weekend_split && hasAny(readWeekend(routines)))
+              (routines.weekend_split && hasAny(activeWeekend(routines)))
             );
           });
           
@@ -1565,7 +1586,7 @@ export async function renderGoals() {
               (routines.morning?.length || 0) +
               (routines.daytime?.length || 0) +
               (routines.night?.length || 0) +
-              (routines.weekend_split ? SLOT_KEYS.reduce((n, k) => n + readWeekend(routines)[k].length, 0) : 0);
+              (routines.weekend_split ? SLOT_KEYS.reduce((n, k) => n + activeWeekend(routines)[k].length, 0) : 0);
             
             const card = document.createElement('div');
             card.className = 'past-month-card';
@@ -1655,10 +1676,10 @@ export async function renderGoals() {
         const wkList = document.getElementById('detail-weekend-list');
         const wkSection = document.getElementById('detail-weekend-section');
         if (wkList && wkSection) {
-          const w = readWeekend(routines);
-          const rows = routines.weekend_split
-            ? SLOT_KEYS.flatMap((k) => w[k].map((title, i) => `${SLOT_LABEL[k]} ${i + 1}. ${title}`))
-            : [];
+          const w = activeWeekend(routines);
+          const rows = !routines.weekend_split ? []
+            : routines.weekend_rest ? ['주말(토·일)은 루틴을 쉽니다']
+            : SLOT_KEYS.flatMap((k) => w[k].map((title, i) => `${SLOT_LABEL[k]} ${i + 1}. ${title}`));
           wkList.innerHTML = '';
           rows.forEach((text) => { const li = document.createElement('li'); li.textContent = text; wkList.appendChild(li); });
           wkSection.classList.toggle('d-none', rows.length === 0);
@@ -1707,7 +1728,7 @@ export async function renderGoals() {
             (routines.morning?.length || 0) +
             (routines.daytime?.length || 0) +
             (routines.night?.length || 0) +
-            (routines.weekend_split ? SLOT_KEYS.reduce((n, k) => n + readWeekend(routines)[k].length, 0) : 0);
+            (routines.weekend_split ? SLOT_KEYS.reduce((n, k) => n + activeWeekend(routines)[k].length, 0) : 0);
           
           // 모달 닫기
           document.getElementById('past-routines-modal').style.display = 'none';
@@ -1791,6 +1812,7 @@ export async function renderGoals() {
           daytimeRoutines = routines.daytime || [];
           nightRoutines = routines.night || [];
           weekendSplit = !!routines.weekend_split;
+          weekendRest = weekendSplit && !!routines.weekend_rest;
           wkRoutines = readWeekend(routines);
 
           toast(`✅ ${selected.year}년 ${selected.month}월 루틴이 복사되었습니다!`);
@@ -1939,16 +1961,18 @@ export async function renderGoals() {
         }
       });
 
-      // 주말 루틴 따로 쓰기 토글 (저장 전까지는 화면에서만 바뀐다)
-      const splitToggle = document.getElementById('weekend-split-toggle');
-      if (splitToggle && !splitToggle.dataset.bound) {
-        splitToggle.dataset.bound = '1';
-        splitToggle.addEventListener('change', () => {
-          weekendSplit = splitToggle.checked;
+      // 루틴 하는 날: 매일 / 주중만(주말은 쉼) / 주중·주말 따로 (저장 전까지는 화면에서만 바뀐다)
+      document.querySelectorAll('input[name="routine-days"]').forEach((r) => {
+        if (r.dataset.bound) return;
+        r.dataset.bound = '1';
+        r.addEventListener('change', () => {
+          if (!r.checked) return;
+          weekendSplit = r.value !== 'daily';
+          weekendRest = r.value === 'weekdays';
           applySplitVisibility();
           if (window.lucide?.createIcons) window.lucide.createIcons();
         });
-      }
+      });
 
       SLOT_KEYS.forEach((k) => {
         const type = `wk-${k}`;

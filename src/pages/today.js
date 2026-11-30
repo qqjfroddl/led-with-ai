@@ -911,6 +911,7 @@ function renderTodos(todosList, date, profile, timezone) {
     
     // 새 이벤트 리스너 등록
     newInput.addEventListener('keydown', async (e) => {
+      if (e.isComposing || e.keyCode === 229) return; // 한글 조합 중 엔터는 맥 크롬에서 한 번 더 온다 — 두 번 처리 방지(2026-12-01)
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();

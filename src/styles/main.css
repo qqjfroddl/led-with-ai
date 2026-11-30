@@ -1911,3 +1911,9 @@ body.is-category-tab-ordering, body.is-category-tab-ordering * { cursor: grabbin
   padding-top: 1.25rem;
   border-top: 1px dashed var(--t-accent2-line);
 }
+/* 루틴 하는 날(2026-12-01): 매일 / 주중만 / 주중·주말 따로 */
+.routine-days { cursor: default; }
+.routine-days-opts { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; color: var(--t-text) !important; font-size: .95rem !important; }
+.routine-days-opts label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.routine-days-opts input { width: 18px; height: 18px; margin: 0; accent-color: var(--t-accent2); cursor: pointer; }
+.routine-days-opts small { color: var(--t-muted); }
