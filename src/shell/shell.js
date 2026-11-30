@@ -7,6 +7,9 @@ import {
 } from './lookPrefs.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { mountPushPanel } from '../features/push/pushPanel.js';
+import { initTodoAreas, getAreas, setAreas } from './todoAreasStore.js';
+import { AREAS, toggleArea } from '../utils/todoAreas.js';
+import { toast } from '../utils/toast.js';
 
 const store = () => { try { return window.localStorage; } catch { return null; } };
 let look = readLook(store());
@@ -53,6 +56,8 @@ export function initShell() {
   if (started) return;
   started = true;
   applyLook(look);
+  initTodoAreas();
+  window.addEventListener('led:todo-areas', () => { if (isPanelOpen()) renderPanelBody(); });
   document.addEventListener('click', onDocClick);
   document.addEventListener('pointerdown', onSideResizeDown);
   document.addEventListener('keydown', onSideResizeKey);
@@ -145,6 +150,13 @@ function onDocClick(e) {
     update(setLook(look, key, value));
     return;
   }
+  const areaBtn = e.target.closest?.('[data-area-toggle]');
+  if (areaBtn) {
+    const r = toggleArea(getAreas(), areaBtn.dataset.areaToggle);
+    if (r.blocked) { toast('할일 영역은 하나 이상 켜 두어야 합니다', 'warn'); return; }
+    setAreas(r.areas).then((ok) => { if (!ok) toast('영역 설정을 저장하지 못했습니다. 잠시 뒤 다시 해 주세요', 'error'); });
+    return;
+  }
   const card = e.target.closest?.('[data-card-act]');
   if (card) {
     const { cardAct: act, card: id } = card.dataset;
@@ -215,6 +227,12 @@ function renderPanelBody() {
         <button type="button" class="look-toggle${look.timerPlay ? ' is-on' : ''}" role="switch" aria-checked="${look.timerPlay}" data-look-set="timerPlay" data-value="${!look.timerPlay}">
           <span>할일·루틴 옆 ▶ <em>누르면 집중 타이머</em></span><span class="look-switch" aria-hidden="true"></span><small>${look.timerPlay ? '켜짐' : '꺼짐'}</small></button>
       </div>
+      <div class="look-sub">할일 영역 (끄면 새 할일에서 고를 수 없습니다 · 하나만 켜면 영역 없이 「할일」 하나로 · 모든 기기에 같이 적용)</div>
+      <div class="look-toggles look-areas">${AREAS.map((a) => {
+        const on = getAreas().includes(a.id);
+        return `<button type="button" class="look-toggle${on ? ' is-on' : ''}" role="switch" aria-checked="${on}" data-area-toggle="${a.id}">
+          <span>${a.label}</span><span class="look-switch" aria-hidden="true"></span><small>${on ? '켜짐' : '꺼짐'}</small></button>`;
+      }).join('')}</div>
       <div class="look-sub">컴퓨터 칸 수</div>
       <div class="look-row">${chip('cols', '1', '한 줄', look.cols === 1)}${chip('cols', '2', '두 줄', look.cols === 2)}</div>
       <div class="look-sub">스마트폰·태블릿 칸 수 (폰을 가로로 돌렸을 때·태블릿 · 세로 폰은 늘 한 줄)</div>

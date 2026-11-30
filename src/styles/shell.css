@@ -456,3 +456,12 @@ html.is-embed body { padding-top: 0 !important; padding-bottom: 0 !important; }
 @media (min-width: 900px) {
   html.is-embed[data-menu="side"] #app { display: block; max-width: none; }
 }
+
+/* 할일 영역 켜고 끄기(2026-11-30) — 꺼진 영역은 새 할일에서 고를 수 없게 탭만 숨긴다. 이미 있는 할일 칸은 그대로 */
+html[data-areas]:not([data-areas~="work"]) .category-tab[data-category="work"],
+html[data-areas]:not([data-areas~="job"]) .category-tab[data-category="job"],
+html[data-areas]:not([data-areas~="self_dev"]) .category-tab[data-category="self_dev"],
+html[data-areas]:not([data-areas~="personal"]) .category-tab[data-category="personal"] { display: none !important; }
+html[data-area-single] #category-tabs { display: none !important; }
+html[data-area-single] #todos-content.is-one-section .category-section > div:first-child { display: none !important; }
+html[data-area-single] #todos-content.is-one-section .category-section { background: transparent !important; border-color: transparent !important; box-shadow: none !important; padding: 0 !important; }

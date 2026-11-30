@@ -159,8 +159,9 @@ export async function renderHelp() {
         <li>카드 순서·왼쪽/오른쪽 위치·숨기기·처음부터 접어 두기</li>
         <li>메뉴 위치 — PC는 위/왼쪽, 스마트폰은 아래/위</li>
         <li>바탕 테마, 포인트 색, 체크 모양, 큰 날짜, 오늘의 문장 묶음</li>
+        <li><b>할일 영역</b> — Work·Job·Growth·Personal 중 안 쓰는 영역을 끕니다. 끈 영역은 새 할일·반복업무에서 고를 수 없고, 이미 있는 할일은 그대로 보입니다. 하나만 켜 두면 영역 구분 없이 「할일」 하나로 씁니다</li>
       </ul>
-      <p class="help-sub">꾸미기 설정은 기기마다 따로 저장됩니다. 「처음 상태로」를 누르면 되돌릴 수 있습니다.</p>
+      <p class="help-sub">꾸미기 설정은 기기마다 따로 저장됩니다(할일 영역만 계정에 저장돼 모든 기기에 같이 적용). 「처음 상태로」를 누르면 되돌릴 수 있습니다.</p>
       <div class="help-clips">${clipFigure('deco-look')}${clipFigure('deco-layout')}</div>
       ${clipFigure('phone-menu')}
     </section>

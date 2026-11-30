@@ -17,6 +17,7 @@ import { mountRoutineExtras, checkReflectionLinked } from '../shell/todayRoutine
 import { progressStep, isProgressMode, setTodoStarted } from '../shell/todoProgress.js';
 import { mountTodoTimePanel, timeBadgeHtml } from '../shell/todoTime.js';
 import { openGcalImport } from '../features/gcalImport/gcalImport.js';
+import { mountTodayAreas } from '../shell/todayAreas.js';
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -1065,6 +1066,7 @@ function setupEventHandlers(date, profile, timezone) {
 
   // 첫 번째 탭 활성화
   document.querySelector('.category-tab[data-category="work"]')?.classList.add('active');
+  mountTodayAreas(); // 꺼 둔 할일 영역이면 켜진 첫 탭으로, 하나만 켰으면 「할일」 하나로
 
   // 영역 보기 순서 — 저장된 순서로 섹션·탭을 다시 놓고, 섹션 손잡이·위쪽 탭 드래그를 연결한다
   applyCategoryOrder(loadCategoryOrder());

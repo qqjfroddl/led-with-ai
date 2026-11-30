@@ -1,6 +1,7 @@
 // 「구글 캘린더 가져오기」 (인생관리 2.0, 2026-11-30 소장님 확정 — 비공개 iCal 주소 방식)
 // 오늘 할일 옆 버튼 → 그날 구글 일정 목록 → 골라서 「오늘 할일로」(시각 붙음, 같은 일정 두 번 안 들어감)
 // 처음이면 비공개 주소 붙여넣기 화면. 주소는 저장만 하고 화면으로 다시 읽지 않는다(DB 칸 권한으로 막혀 있음)
+import { filterAreaSelect } from '../../shell/todoAreasStore.js';
 import './gcalImport.css';
 import { supabase } from '../../config/supabase.js';
 import { isNotMigrated } from '../../services/lifeBlocksRepo.js';
@@ -103,6 +104,7 @@ export async function openGcalImport({ userId, date, onImported }) {
       done = new Set((data || []).map((t) => t.calendar_event_key));
     }
     const el = shell(listHtml({ date, events: body.events, feeds: body.feeds, done }));
+    filterAreaSelect(el.querySelector('[data-gi-cat]')); // 꺼 둔 할일 영역 빼기
     const btn = el.querySelector('[data-gi="import"]');
     const sync = () => { const n = el.querySelectorAll('.gi-list input:checked:not(:disabled)').length; btn.disabled = !n; btn.textContent = n ? `고른 ${n}개를 할일로` : '고른 일정을 할일로'; };
     el.addEventListener('change', (e) => { if (e.target.matches('[data-gi-cat]')) { try { localStorage.setItem(CAT_KEY, e.target.value); } catch { /* 무시 */ } } sync(); });

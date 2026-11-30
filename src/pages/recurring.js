@@ -1,3 +1,4 @@
+import { filterAreaSelect } from '../shell/todoAreasStore.js';
 import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
@@ -556,6 +557,7 @@ function setupRecurringModalEvents(profile) {
   window.openRecurringModal = async (taskId, prof) => {
     currentTaskId = taskId;
     if (modal) modal.style.display = 'flex';
+    filterAreaSelect(categoryInput); // 꺼 둔 할일 영역은 새로 고를 수 없게(수정이면 아래에서 원래 값을 살린다)
 
     if (taskId) {
       // 수정 모드
@@ -569,7 +571,7 @@ function setupRecurringModalEvents(profile) {
         .single();
 
       if (!error && task) {
-        if (categoryInput) categoryInput.value = task.category;
+        if (categoryInput) { filterAreaSelect(categoryInput, task.category); categoryInput.value = task.category; }
         if (titleInput) titleInput.value = task.title;
         if (repeatTypeInput) {
           repeatTypeInput.value = task.repeat_type;
