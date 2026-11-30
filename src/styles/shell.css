@@ -439,7 +439,11 @@ html[data-menu] .hdr-date .date-nav-btn { width: 34px; height: 34px; }
 .tt-chip:disabled { opacity: .45; cursor: not-allowed; }
 .tt-chip:focus-visible, .tt-save:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
 .tt-note { margin: 0; font-size: .72rem; color: var(--t-muted); }
-.tt-save { align-self: flex-end; min-height: 40px; padding: 0 1.1rem; border: 0; border-radius: 10px; background: var(--t-accent); color: var(--t-on-accent); font: inherit; font-weight: 700; cursor: pointer; }
+.tt-acts { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.tt-gcal { display: inline-flex; align-items: center; gap: .35rem; min-height: 40px; padding: 0 .85rem; border: 1px solid var(--t-line2); border-radius: 10px; background: var(--t-surface); color: var(--t-text2); font-size: .85rem; font-weight: 600; text-decoration: none; }
+.tt-gcal:hover { border-color: var(--t-accent-line); color: var(--t-accent); background: var(--t-accent-soft); }
+.tt-gcal:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+.tt-save { margin-left: auto; min-height: 40px; padding: 0 1.1rem; border: 0; border-radius: 10px; background: var(--t-accent); color: var(--t-on-accent); font: inherit; font-weight: 700; cursor: pointer; }
 .tt-divider { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; font-size: .75rem; color: var(--t-muted); }
 .tt-divider::before, .tt-divider::after { content: ''; flex: 1; height: 1px; background: var(--t-line); }
 
