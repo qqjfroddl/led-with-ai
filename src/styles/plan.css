@@ -201,3 +201,5 @@
 .plan-move-btn:hover:not(:disabled) { background: var(--t-accent-soft); color: var(--t-accent); }
 .plan-move-btn:disabled { color: var(--t-muted); opacity: .5; cursor: default; }
 .plan-move-btn:focus-visible { outline: 2px solid var(--t-accent); outline-offset: -2px; }
+.plan-plan-ex { margin-top: .1rem; }
+.plan-plan-ex .plan-kw-ex-l { flex-basis: 100%; }

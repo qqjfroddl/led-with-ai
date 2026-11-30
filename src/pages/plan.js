@@ -13,7 +13,7 @@ import { supabase } from '../config/supabase.js';
 import {
   DOMAINS, PROMPTS, LIMITS, buildGrid, orderedBlocks, hasAnyBlock, currentGoal, goalHistory, planFor,
   monthStartOf, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan, splitByBlock,
-  isRecurringActive, describeRepeat, formatMonthDay, keywordExamples, neighborPosition,
+  isRecurringActive, describeRepeat, formatMonthDay, keywordExamples, neighborPosition, planExamples,
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
@@ -248,6 +248,14 @@ function kwExamplesHtml(domain, blocks = []) {
     `<button type="button" class="plan-kw-chip" data-act="kw-pick" data-domain="${domain}" data-text="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
 }
 
+/** 월 실천계획 예시 — 누르면 한 줄씩 더한다. 「언제·얼마나」가 들어간 행동 문장 */
+function planExamplesHtml(b, written) {
+  const list = planExamples(b.domain, b.keyword, written);
+  if (!list.length) return '';
+  return `<div class="plan-kw-ex plan-plan-ex"><span class="plan-kw-ex-l">예시 · 누르면 한 줄 더해요</span>${list.map((l) =>
+    `<button type="button" class="plan-kw-chip" data-act="plan-ex" data-text="${esc(l)}">${esc(l)}</button>`).join('')}</div>`;
+}
+
 function firstPlaceholder(domain, p) {
   const ex = { self_dev: ['예: 건강', '예: 독서', '예: 글쓰기'], relationship: ['예: 가족', '예: 아이', '예: 친구'], work_finance: ['예: 지금 하는 일', '예: 배우고 싶은 일', '예: 돈 관리'] };
   return ex[domain][p - 1];
@@ -340,6 +348,7 @@ function detailHtml() {
       ${S.editing === 'plan' ? `
         <form data-form="plan" class="plan-form">
           <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="실천계획">${esc(plan?.plan_text || '')}</textarea>
+          ${planExamplesHtml(b, plan?.plan_text)}
           ${aiHostHtml('plan', '올해 목표에 맞춰 이번 달 행동 후보 3개를 드립니다')}
           <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
         </form>` : (plan?.plan_text ? `<div class="plan-plan">${esc(plan.plan_text)}</div>` : '<p class="plan-none">이번 달은 비워 두었습니다</p>')}
@@ -545,6 +554,14 @@ function onClick(e) {
   else if (act === 'block-release') releaseSelected();
   else if (act === 'block-move') moveSelected(Number(t.dataset.delta));
   else if (act === 'kw-pick') pickKeyword(t);
+  else if (act === 'plan-ex') {
+    const field = t.closest('form')?.plan;
+    if (!field) return;
+    const lines = field.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (!lines.includes(t.dataset.text)) field.value = [...lines, t.dataset.text].join('\n');
+    t.setAttribute('aria-pressed', 'true');
+    field.focus();
+  }
   else if (act === 'ai-suggest') aiSuggest(t);
   else if (act === 'ai-pick') {
     const form = t.closest('form');

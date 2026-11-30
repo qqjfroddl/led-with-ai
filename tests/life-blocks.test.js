@@ -123,3 +123,13 @@ test('자리 앞뒤: 1~3 안에서만', async () => {
   assert.equal(neighborPosition(3, 1), null);
   assert.equal(neighborPosition('2', -1), 1);
 });
+
+test('월 실천계획 예시: 키워드 맞춤 → 없으면 영역, 적은 줄은 뺀다', async () => {
+  const { planExamples } = await import('../src/utils/lifeBlocks.js');
+  assert.ok(planExamples('self_dev', '건강관리(육)').includes('주 3회 아침 30분 걷기'));
+  assert.ok(planExamples('self_dev', '영성훈련(영)')[0].includes('말씀'));
+  assert.ok(!planExamples('self_dev', '새로운 취미').some((l) => l.includes('말씀'))); // 신앙 어휘는 키워드에 있을 때만
+  assert.equal(planExamples('relationship', '알 수 없는 말').length, 3);
+  assert.ok(!planExamples('self_dev', '독서', '매일 자기 전 책 10쪽 읽기').includes('매일 자기 전 책 10쪽 읽기'));
+  assert.ok(planExamples('self_dev', '건강').length <= 4);
+});
