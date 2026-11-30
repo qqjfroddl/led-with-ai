@@ -48,4 +48,5 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION public.move_life_block(uuid, int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.move_life_block(uuid, int) FROM anon; -- Supabase 기본 권한이 anon에 직접 준다
 GRANT EXECUTE ON FUNCTION public.move_life_block(uuid, int) TO authenticated;

@@ -137,7 +137,7 @@ serve(async (req) => {
     const { data: { user }, error: userError } = await supabase.auth.getUser();
     if (userError || !user) return reply(401, { error: 'Unauthorized' });
 
-    const { data: profile } = await supabase.from('profiles').select('status, expires_at').eq('id', user.id).single();
+    const { data: profile } = await supabase.from('profiles').select('status, expires_at, role').eq('id', user.id).single();
     if (profile?.status !== 'approved') return reply(403, { error: 'User not approved' });
     const day = seoulDay(new Date());
     if (profile.expires_at && profile.expires_at < day) return reply(403, { error: 'User subscription expired' });
@@ -157,7 +157,9 @@ serve(async (req) => {
     const { data: counter } = await supabase.from('ai_usage_counters').select('count')
       .eq('user_id', user.id).eq('scope', 'block_suggest').eq('period_key', day).maybeSingle();
     const used = counter?.count || 0;
-    if (used >= DAILY_LIMIT) return reply(429, { error: 'daily_limit', limit: DAILY_LIMIT, used, message: `오늘 AI 추천은 ${DAILY_LIMIT}번까지입니다. 내일 다시 써 보세요.` });
+    // 관리자(소장님)는 상한 없이 — 횟수는 그대로 세어 실사용량을 본다(2026-11-30 소장님 지시)
+    const unlimited = profile.role === 'admin';
+    if (!unlimited && used >= DAILY_LIMIT) return reply(429, { error: 'daily_limit', limit: DAILY_LIMIT, used, message: `오늘 AI 추천은 ${DAILY_LIMIT}번까지입니다. 내일 다시 써 보세요.` });
 
     const prompt = kind === 'goal' ? buildGoalPrompt(domain, keyword, meaning, year)
       : kind === 'plan' ? buildPlanPrompt(domain, keyword, goal, month)
@@ -189,7 +191,7 @@ serve(async (req) => {
       { user_id: user.id, scope: 'block_suggest', period_key: day, count: used + 1 },
       { onConflict: 'user_id,scope,period_key' },
     );
-    return reply(200, { success: true, kind, suggestions, remaining: DAILY_LIMIT - used - 1, model: usedModel, prompt_version: PROMPT_VERSION });
+    return reply(200, { success: true, kind, suggestions, remaining: unlimited ? null : DAILY_LIMIT - used - 1, used: used + 1, model: usedModel, prompt_version: PROMPT_VERSION });
   } catch (e) {
     console.error('[ai-block-suggest]', e);
     return reply(500, { error: 'Internal server error' });

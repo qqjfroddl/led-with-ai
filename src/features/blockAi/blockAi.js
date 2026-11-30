@@ -2,7 +2,7 @@
 // 후보만 받아 보여 주고, 고르면 입력칸에 채운다. 저장은 사람이 「저장」을 눌러야 한다.
 import { supabase } from '../../config/supabase.js';
 
-/** @returns {Promise<{ok:true, suggestions:string[], remaining:number} | {ok:false, reason:'limit'|'soon'|'login'|'fail', message:string}>} */
+/** @returns {Promise<{ok:true, suggestions:string[], remaining:number|null, used:number|null} | {ok:false, reason:'limit'|'soon'|'login'|'fail', message:string}>} */
 export async function suggestMeaning(args) { return suggest({ kind: 'meaning', ...args }); }
 
 /** kind: meaning(의미 한 줄) | goal(올해 목표) | plan(이번 달 실천계획) — 하루 10회는 셋을 합쳐 센다 */
@@ -23,7 +23,7 @@ export async function suggest({ kind = 'meaning', domain, keyword, meaning = '',
     return { ok: false, reason: 'fail', message: '인터넷 연결을 확인해 주세요.' };
   }
   const body = await r.json().catch(() => ({}));
-  if (r.ok && Array.isArray(body.suggestions) && body.suggestions.length) return { ok: true, suggestions: body.suggestions, remaining: body.remaining ?? null };
+  if (r.ok && Array.isArray(body.suggestions) && body.suggestions.length) return { ok: true, suggestions: body.suggestions, remaining: body.remaining ?? null, used: body.used ?? null };
   if (r.status === 429) return { ok: false, reason: 'limit', message: body.message || '오늘 AI 추천을 다 썼습니다. 내일 다시 써 보세요.' };
   if (r.status === 404) return { ok: false, reason: 'soon', message: 'AI 추천은 곧 열립니다.' };
   return { ok: false, reason: 'fail', message: body.message || '지금은 추천을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.' };

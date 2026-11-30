@@ -511,7 +511,7 @@ async function aiSuggest(btn) {
   btn.disabled = false; btn.removeAttribute('aria-busy');
   if (!r.ok) { note.textContent = r.message; return; }
   list.innerHTML = r.suggestions.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('');
-  note.textContent = `${kind === 'plan' ? '누르면 계획에 한 줄씩 더해집니다' : '골라서 내 말로 고쳐 쓰세요'}${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : ''}`;
+  note.textContent = `${kind === 'plan' ? '누르면 계획에 한 줄씩 더해집니다' : '골라서 내 말로 고쳐 쓰세요'}${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : r.used != null ? ` · 오늘 ${r.used}번째` : ''}`;
   btn.lastChild.textContent = '다른 후보';
 }
 
