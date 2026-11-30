@@ -12,7 +12,7 @@ import { renderRecurring } from './pages/recurring.js';
 import { renderPending } from './pages/pending.js';
 import { renderRejected } from './pages/rejected.js';
 import { renderExpired } from './pages/expired.js';
-import { renderNavigation } from './components/navigation.js';
+import { renderNavigation, wrapAppColumn } from './components/navigation.js';
 import { getSelectedDate, shiftSelectedDate, formatSelectedDate, resetSelectedDate, setSelectedDate } from './state/dateState.js';
 import { getToday } from './utils/date.js';
 
@@ -475,6 +475,7 @@ class Router {
         console.log('Router: Content rendered, updating DOM');
         const navigation = await renderNavigation(hash, profile);
         app.innerHTML = navigation + `<main class="app-main" id="app-main">${content}</main>`;
+        wrapAppColumn(app); // 헤더·본문을 한 칸으로 — PC 고정 헤더
         
         // date-bar가 필요한 라우트에만 바인딩 (오늘 탭일 때만)
         if (hash === '/today') {

@@ -61,11 +61,21 @@ export function initShell() {
     if (e.key !== 'Escape') return;
     if (isPanelOpen()) closePanel();
     closeSheet();
+    closeUserMenu(true);
   });
   // 테마가 바뀌면(밤↔낮) 포인트 색 덮어쓰기를 다시 계산한다. theme.js의 클릭 처리 뒤에 돈다
   document.addEventListener('click', (e) => { if (e.target.closest?.('[data-theme-pick]')) setTimeout(() => { applyLook(); renderPanelBody(); }, 0); });
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook()); } catch { /* 구형 브라우저 */ }
   window.addEventListener('hashchange', () => { closeSheet(); if (matchMedia('(max-width: 767px)').matches) closePanel(); });
+}
+
+function closeUserMenu(refocus = false) {
+  const pop = document.getElementById('user-pop');
+  if (!pop || pop.hidden) return;
+  pop.hidden = true;
+  const btn = document.querySelector('[data-user-menu]');
+  btn?.setAttribute('aria-expanded', 'false');
+  if (refocus) btn?.focus();
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 사이드바 폭 조절(경계를 끌기 · ←→ 키 · 두 번 누르면 기본 폭)
@@ -114,6 +124,17 @@ function onDocClick(e) {
   }
   if (!e.target.closest?.('.app-sheet')) closeSheet();
 
+  // 내 사진 메뉴(로그아웃) — 누르면 열고, 밖을 누르면 닫는다
+  const um = e.target.closest?.('[data-user-menu]');
+  const pop = document.getElementById('user-pop');
+  if (um && pop) {
+    const open = pop.hidden;
+    pop.hidden = !open;
+    um.setAttribute('aria-expanded', String(open));
+    if (open) pop.querySelector('[role="menuitem"]')?.focus();
+    return;
+  }
+  if (pop && !pop.hidden && !e.target.closest?.('.user-pop')) closeUserMenu();
   if (e.target.closest?.('[data-side-toggle]')) { update(setLook(look, 'sideMin', !look.sideMin)); return; }
   if (e.target.closest?.('[data-look-open]')) { isPanelOpen() ? closePanel() : openPanel(); return; }
   if (e.target.closest?.('[data-look-close]')) { closePanel(); return; }

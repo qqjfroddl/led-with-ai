@@ -1,6 +1,7 @@
 import { toast } from '../utils/toast.js';
 import { signOut } from '../utils/auth.js';
-import { formatSelectedDate } from '../state/dateState.js';
+import { formatSelectedDate, getSelectedDate } from '../state/dateState.js';
+import { getToday } from '../utils/date.js';
 
 /**
  * 네비게이션 바 렌더링 (헤더 포함)
@@ -137,36 +138,23 @@ export async function renderNavigation(currentRoute, profile) {
   const timezone = profile?.timezone || 'Asia/Seoul';
   const dateDisplayText = showDateBar ? formatSelectedDate(timezone) : '';
   
-  // 날짜 바 HTML (오늘 탭일 때만)
+  // 날짜(오늘 탭일 때만) — 인생관리 2.0: 헤더 한 줄의 왼쪽 「제목」 자리. 달력 창(date-overlay)은 그대로
+  const isTodaySelected = showDateBar && getSelectedDate(timezone) === getToday(timezone);
   const dateBarHtml = showDateBar ? `
-    <div class="date-bar-container">
-      <div class="date-bar">
-        <button id="date-prev" class="date-nav-btn" title="이전 날짜">
-          <i data-lucide="chevron-left"></i>
-        </button>
-        <button id="date-display" class="date-display-btn">
-          <i data-lucide="calendar"></i>
-          <span id="date-display-text">${dateDisplayText}</span>
-        </button>
-        <button id="date-next" class="date-nav-btn" title="다음 날짜">
-          <i data-lucide="chevron-right"></i>
-        </button>
-      </div>
-      <div class="date-bar-footer">
-        <button id="date-today" class="date-today-btn d-none">
-          <i data-lucide="sun"></i>
-          오늘로 이동
-        </button>
-        <button id="scroll-to-todos" class="quick-nav-btn bg-accent-soft bd-1px-solid-accent-line c-text p-0_375rem-0_875rem fz-0_875rem cur-pointer br-999px d-inline-flex ai-center gap-0_25rem tr-all-0_3s-cubic-bezier0_4_0_0_2_1 ws-nowrap" data-target="today-todos-section">
-          <i class="w-16px h-16px" data-lucide="list-checks"></i>
-          <span>오늘 할일</span>
-        </button>
-        <button id="scroll-to-reflection" class="quick-nav-btn bg-accent2-soft bd-1px-solid-accent2-line c-text p-0_375rem-0_875rem fz-0_875rem cur-pointer br-999px d-inline-flex ai-center gap-0_25rem tr-all-0_3s-cubic-bezier0_4_0_0_2_1 ws-nowrap" data-target="today-reflection-section">
-          <i class="w-16px h-16px" data-lucide="pen-square"></i>
-          <span>하루 성찰</span>
-        </button>
-      </div>
-      <!-- 날짜 선택 오버레이 -->
+    <div class="hdr-date" role="group" aria-label="날짜">
+      <button id="date-prev" class="date-nav-btn" title="이전 날짜" aria-label="이전 날짜">
+        <i data-lucide="chevron-left"></i>
+      </button>
+      <button id="date-display" class="date-display-btn" title="날짜 고르기">
+        <span id="date-display-text">${dateDisplayText}</span>
+      </button>
+      <button id="date-next" class="date-nav-btn" title="다음 날짜" aria-label="다음 날짜">
+        <i data-lucide="chevron-right"></i>
+      </button>
+      <button id="date-today" class="date-today-btn hdr-today" style="display:${isTodaySelected ? 'none' : 'inline-flex'}">오늘</button>
+    </div>
+    <nav id="hdr-jump" class="hdr-jump" aria-label="오늘 화면 카드로 바로 가기"></nav>` : '';
+  const dateOverlayHtml = showDateBar ? `
       <div id="date-overlay" class="date-overlay hidden">
         <div id="date-modal" class="date-modal">
           <div class="date-modal-header">
@@ -186,9 +174,7 @@ export async function renderNavigation(currentRoute, profile) {
             <button id="date-close-footer" class="btn btn-primary">닫기</button>
           </div>
         </div>
-      </div>
-    </div>
-  ` : '';
+      </div>` : '';
 
   // 인생관리 2.0 메뉴: PC 왼쪽 사이드바(기본)·위 가로 메뉴, 폰 아래 탭(기본)·위 — 무엇을 보일지는 shell.css가 data-menu/data-mmenu로 고른다
   const sideHtml = `
@@ -231,35 +217,52 @@ export async function renderNavigation(currentRoute, profile) {
   const tabbarHtml = `<nav class="app-tabbar" aria-label="메뉴">${sheetsHtml}<div class="app-tabbar-row">${tabHtml}</div></nav>`;
 
   return sideHtml + tabbarHtml + `
-    <div class="app-header-container">
-      <!-- 1줄: 브랜드 + 사용자 정보 -->
+    <div class="app-header-container${showDateBar ? ' has-date' : ''}">
+      <!-- 인생관리 2.0 헤더 한 줄: [브랜드(위 메뉴일 때)] [날짜 ‹ › 오늘] [카드 바로가기] … [꾸미기] [내 사진 ▾ → 로그아웃] -->
       <div class="app-header-top">
         <div class="brand">
           <i data-lucide="sparkles" class="brand-mark"></i>
           <span class="brand-text">인생관리시스템</span>
         </div>
+        ${dateBarHtml}
         <div class="user-box">
-          <div class="user-info">
-            ${avatarUrl 
-              ? `<img src="${avatarUrl}" class="user-avatar" alt="${userName}" />`
-              : `<div class="user-avatar-placeholder">${userInitial}</div>`
-            }
-            <span class="user-name">${userName}</span>
-          </div>
           <button type="button" class="look-btn" data-look-open aria-expanded="false" aria-controls="look-panel" title="화면 꾸미기">
             <i data-lucide="palette"></i><span class="look-btn-text">꾸미기</span>
           </button>
-          <button id="logout-btn" class="btn btn-secondary" onclick="window.handleNavigationLogout && window.handleNavigationLogout()">
-            로그아웃
-          </button>
+          <div class="user-menu">
+            <button type="button" class="user-chip" data-user-menu aria-haspopup="menu" aria-expanded="false" aria-controls="user-pop" title="${userName}">
+              ${avatarUrl
+                ? `<img src="${avatarUrl}" class="user-avatar" alt="" />`
+                : `<span class="user-avatar-placeholder" aria-hidden="true">${userInitial}</span>`}
+              <span class="user-name">${userName}</span>
+              <i data-lucide="chevron-down" class="user-caret"></i>
+            </button>
+            <div class="user-pop" id="user-pop" role="menu" hidden>
+              <div class="user-pop-who"><b>${userName}</b>${profile?.email ? `<small>${profile.email}</small>` : ''}</div>
+              <button id="logout-btn" type="button" class="user-pop-item" role="menuitem" onclick="window.handleNavigationLogout && window.handleNavigationLogout()">
+                <i data-lucide="log-out"></i><span>로그아웃</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
-      <!-- 2줄: 네비게이션 탭 (Plan-Do-See 그룹) -->
+      <!-- 위 가로 메뉴(꾸미기 › 메뉴 위치 「위」일 때) -->
       <nav class="top-navigation-grouped">
         ${navGroupsHtml}
       </nav>
-      <!-- 3줄: 날짜 바 (오늘 탭일 때만) -->
-      ${dateBarHtml}
+      ${dateOverlayHtml}
     </div>
   `;
+}
+
+/** 헤더와 본문을 한 칸(.app-col)으로 묶는다 — 사이드바 격자 안에서도 헤더가 스크롤 내내 위에 붙어 있게(PC 고정 헤더).
+ *  격자 칸(grid area) 안에서만 sticky가 살기 때문에, 헤더만 있는 칸이면 첫 화면 높이에서 풀려 버린다 */
+export function wrapAppColumn(app) {
+  const header = app?.querySelector(':scope > .app-header-container');
+  const mainEl = app?.querySelector(':scope > #app-main');
+  if (!header || !mainEl) return;
+  const col = document.createElement('div');
+  col.className = 'app-col';
+  header.before(col);
+  col.append(header, mainEl);
 }

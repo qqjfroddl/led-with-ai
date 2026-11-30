@@ -70,6 +70,7 @@ export function arrangeToday({ firstPaint = false } = {}) {
     if (el && !shown.has(id)) { el.hidden = true; board.parentNode.appendChild(el); }
   }
   addGrips(board);
+  renderJump(board);
   if (n === 2) { board.prepend(zone('top')); board.append(zone('bottom')); } // 꾸미기 중에만 보인다(CSS) — 끌기 시작 때 화면이 밀리지 않게 미리 둔다
   if (firstPaint) applyInitialFold(look);
   if (!bound) {
@@ -77,7 +78,30 @@ export function arrangeToday({ firstPaint = false } = {}) {
     window.addEventListener('led-look-change', () => arrangeToday());
     breakQueries().forEach((q) => q.addEventListener?.('change', () => arrangeToday())); // 가로↔세로 회전 포함
     document.addEventListener('pointerdown', onGripDown);
+    document.addEventListener('click', onJumpClick);
   }
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 헤더의 카드 바로가기(루틴·할일·성찰…) — 화면에 놓인 순서대로, 꺼 둔 카드는 빼고
+const JUMP_LABEL = { routine: '루틴', todo: '할일', refl: '성찰', quote: '문장', timer: '타이머', photo: '사진' };
+
+function renderJump(board) {
+  const nav = document.getElementById('hdr-jump');
+  if (!nav) return;
+  const ids = [...board.querySelectorAll('[data-card]')].map((c) => c.dataset.card);
+  nav.innerHTML = ids.map((id) => `<button type="button" class="hdr-jump-btn" data-jump="${id}">${JUMP_LABEL[id] || id}</button>`).join('');
+}
+
+function onJumpClick(e) {
+  const b = e.target.closest?.('[data-jump]');
+  if (!b) return;
+  const card = document.querySelector(`#today-board [data-card="${CSS.escape(b.dataset.jump)}"]`);
+  if (!card) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); // 고정 헤더 높이만큼은 CSS scroll-margin-top
+  card.classList.remove('is-jumped');
+  void card.offsetWidth;
+  card.classList.add('is-jumped'); // 잠깐 테두리 강조 — 어디로 왔는지 보이게
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 꾸미기 중 끌어서 옮기기 (PC·태블릿, 폭 740px 이상)

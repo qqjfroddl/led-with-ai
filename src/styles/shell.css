@@ -306,3 +306,88 @@ html.is-card-dragging, html.is-card-dragging * { user-select: none !important; c
   .date-bar-footer { display: none; }
   .date-bar-container { margin: 0; }
 }
+
+/* ━━━━━━━━━━━━━━━━━━ 인생관리 2.0 헤더: 얇은 한 줄 (2026-11-30 소장님 피드백) ━━━━━━━━━━━━━━━━━━
+   [브랜드(위 메뉴일 때)] [‹ 날짜 › 오늘] [카드 바로가기] ……… [꾸미기] [내 사진 ▾ → 로그아웃]
+   PC 사이드바 배치에서는 스크롤해도 위에 붙어 있다(.app-col로 헤더·본문을 한 칸에 묶어 sticky가 끝까지 산다).
+   폰은 고정하지 않는다 — 세로 공간이 귀하고 아래 탭이 이미 고정이다. */
+.app-col { min-width: 0; }
+html[data-menu] .app-header-container {
+  max-width: none; margin: 0 0 1rem; padding: .55rem .25rem;
+  background: var(--t-bg); border: 0; border-bottom: 1px solid var(--t-line); border-radius: 0; box-shadow: none;
+}
+html[data-menu] .app-header-top { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: .5rem 1rem; padding: 0; margin: 0; border: 0; }
+html[data-menu] .app-header-top .user-box { margin-left: auto; gap: .5rem; flex-direction: row; }
+
+.hdr-date { display: flex; align-items: center; gap: .15rem; flex: none; }
+html[data-menu] .hdr-date .date-display-btn { background: transparent; color: var(--t-text); font-size: 1.2rem; font-weight: 700; padding: .2rem .45rem; border-radius: 8px; letter-spacing: -.01em; }
+html[data-menu] .hdr-date .date-display-btn:hover { background: var(--t-bg2); transform: none; box-shadow: none; }
+html[data-menu] .hdr-date .date-nav-btn { width: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; }
+html[data-menu] .hdr-date .date-nav-btn:hover { background: var(--t-bg2); border-color: transparent; transform: none; box-shadow: none; }
+html[data-menu] .hdr-date .date-nav-btn svg { width: 20px; height: 20px; }
+html[data-bigdate="1"] .hdr-date #date-display-text { font-size: 1.45rem; }
+.hdr-today { align-items: center; margin-left: .3rem; font: inherit; font-size: .78rem; font-weight: 700; color: var(--t-accent); background: var(--t-accent-soft); border: 1px solid var(--t-accent-line); border-radius: 999px; padding: .15rem .65rem; cursor: pointer; }
+
+.hdr-jump { display: flex; gap: .3rem; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.hdr-jump::-webkit-scrollbar { display: none; }
+.hdr-jump:empty { display: none; }
+.hdr-jump-btn { flex: none; font: inherit; font-size: .8rem; color: var(--t-text2); background: transparent; border: 1px solid var(--t-line2); border-radius: 999px; padding: .2rem .7rem; white-space: nowrap; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.hdr-jump-btn:hover { color: var(--t-accent); border-color: var(--t-accent-line); background: var(--t-accent-soft); }
+.hdr-jump-btn:focus-visible, .user-chip:focus-visible, .user-pop-item:focus-visible, .hdr-today:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+[data-card].is-jumped { animation: hdr-jumped 1.4s ease; }
+@keyframes hdr-jumped { 0%, 60% { box-shadow: 0 0 0 3px var(--t-accent-line); } }
+
+/* 꾸미기·내 사진: 같은 높이·같은 모양 */
+html[data-menu] .app-header-top .look-btn { height: 36px; padding: 0 .7rem; }
+.user-menu { position: relative; }
+.user-chip { display: inline-flex; align-items: center; gap: .4rem; height: 36px; padding: 0 .5rem 0 .2rem; border: 1px solid var(--t-line2); border-radius: var(--t-radius-btn, 10px); background: var(--t-surface); color: var(--t-text2); font: inherit; font-size: .85rem; cursor: pointer; }
+.user-chip:hover, .user-chip[aria-expanded="true"] { border-color: var(--t-accent-line); color: var(--t-text); }
+html .user-chip .user-avatar, html .user-chip .user-avatar-placeholder { width: 28px; height: 28px; border: 0; box-shadow: none; font-size: .8rem; }
+html .user-chip .user-name { display: inline; max-width: 8em; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; font-weight: 600; color: inherit; }
+.user-caret { width: 14px; height: 14px; color: var(--t-muted); }
+.user-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1100; min-width: 210px; padding: .35rem; background: var(--t-surface); border: 1px solid var(--t-line2); border-radius: 12px; box-shadow: var(--t-shadow, 0 10px 30px rgba(0,0,0,.15)); }
+.user-pop[hidden] { display: none; }
+.user-pop-who { display: flex; flex-direction: column; gap: .1rem; padding: .45rem .6rem .55rem; margin-bottom: .3rem; border-bottom: 1px solid var(--t-line); font-size: .85rem; color: var(--t-text); word-break: break-all; }
+.user-pop-who small { font-size: .72rem; color: var(--t-muted); }
+html .user-pop-item { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: 8px; background: transparent; color: var(--t-text); font: inherit; font-size: .88rem; cursor: pointer; text-align: left; white-space: nowrap; }
+.user-pop-item:hover { background: var(--t-bg2); color: var(--t-danger); }
+.user-pop-item svg { width: 16px; height: 16px; }
+
+/* 할일 카드 안의 날짜 이동은 헤더 날짜와 같은 값 — 두 번 보이지 않게 뺀다 */
+#todo-date-nav-section { display: none !important; }
+
+@media (min-width: 900px) {
+  html[data-menu="side"] .app-header-container { position: sticky; top: 0; z-index: 850; margin-top: 0; padding: .6rem .25rem; }
+  html[data-menu="side"] .app-header-top { justify-content: flex-start; }
+  html[data-menu="side"] .today-board [data-card] { scroll-margin-top: 76px; }
+}
+/* 폰: 날짜·내 메뉴가 첫 줄, 카드 바로가기는 아래 줄(옆으로 밀어서 봄). 꾸미기 글자는 아이콘만 */
+@media (max-width: 767px) {
+  .hdr-jump { order: 3; flex-basis: 100%; }
+  html[data-menu] .hdr-date .date-display-btn { font-size: 1.05rem; }
+  html .user-chip .user-name { display: none; }
+  html[data-menu] .app-header-top .look-btn-text { display: none; }
+  html[data-menu] .app-header-container { padding: .5rem .25rem; }
+}
+/* 폰: 브랜드 줄은 아래 탭이 대신한다 — 날짜를 첫 줄 맨 앞에.
+   오늘 화면 카드 제목(아이콘·제목·접기)은 한 줄로 — main.css의 월간 계획용 「제목 칸 세로 쌓기」가 번지던 것을 막는다 */
+@media (max-width: 767px) {
+  html[data-menu] .app-header-top .brand { display: none; }
+  .today-board .card-header > div:first-child { flex-direction: row; align-items: center; gap: .5rem; }
+  .today-board #today-todos-section .card-header { flex-direction: row; flex-wrap: wrap; align-items: center; }
+}
+@media (max-width: 767px) {
+  html[data-menu] .app-header-top { column-gap: .4rem; }
+  html[data-menu] .hdr-date { min-width: 0; flex: 0 1 auto; }
+  html[data-menu] .hdr-date .date-nav-btn { width: 28px; height: 28px; }
+  html[data-menu] .hdr-date .date-display-btn { font-size: 1rem; padding: .2rem .25rem; white-space: nowrap; }
+  html[data-menu] .app-header-top .user-box { gap: .35rem; }
+  html[data-menu] .app-header-top .look-btn { width: 36px; padding: 0; justify-content: center; }
+  .user-chip { padding: 0 .2rem; }
+  .user-chip .user-caret { display: none; }
+}
+/* 폰 가로(아래 탭이 나오는 크기): 브랜드는 빼고 헤더 한 줄 */
+@media (max-width: 899px) and (max-height: 500px) {
+  html[data-menu] .app-header-top .brand { display: none; }
+  html[data-menu] .app-header-top .look-btn-text { display: none; }
+}
