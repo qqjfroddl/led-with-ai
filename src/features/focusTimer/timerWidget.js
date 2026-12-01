@@ -215,6 +215,15 @@ function setRun(run, { user = false } = {}) {
   if (user) { try { S.onRunChange(run); } catch (e) { console.error('[focusTimer] onRunChange 오류', e); } }
 }
 
+/** 「소리 멈추기」 — 이 창은 바로 멈추고, 끝난 타이머에 hushed를 남겨 같은 타이머를 연 다른 창·기기도 멈추게 한다 */
+function hushAll() {
+  stopRing();
+  if (S.run?.status === 'done' && !S.run.hushed) {
+    S.run = { ...S.run, hushed: true };
+    S.store.saveRunning(S.run);
+  }
+}
+
 function stopRing() {
   if (!S?.ring) return;
   try { S.ring(); } catch { /* 이미 멈춤 */ }
@@ -239,6 +248,7 @@ function finish({ live }) {
   if (beepScheduled && S.cancelBeep.isPending?.()) { S.cancelBeep(); beepScheduled = false; }
   if (beepScheduled) S.ring = S.cancelBeep; // 이미 울리는 중(반복이면 30초) — 답하면 멈춘다
   S.cancelBeep = null;
+  if (S.run.hushed) stopRing(); // 다른 창이 먼저 끝내고 「소리 멈추기」까지 눌렀다
   rerenderAll();
   flashBadge(run.target);
   if (live) signalDone(done, { beepScheduled });
@@ -309,6 +319,10 @@ function loadFromStore({ signal }) {
   }
   S.run = run;
   if (!run && saved) S.store.clearRunning(); // 깨진 값 정리(없던 것을 「비움」으로 올려 다른 기기 타이머를 지우지 않게)
+  // 다른 창·기기에서 끝난 타이머를 닫았거나(run 없음·새 타이머) 「소리 멈추기」를 눌렀으면(hushed) 이 창 소리도 멈춘다(2026-12-01)
+  if (!run || run.status !== 'done' || run.hushed) stopRing();
+  // 다른 창에서 끝난 타이머 — 그 창이 울리는 동안 이 창에도 「소리 멈추기」를 보였다가, 반복 시간이 지나면 거둔다
+  if (ringingElsewhere()) setTimeout(() => { if (S) rerenderAll(); }, Math.max(0, S.run.endAt + REPEAT_MAX_MS + 1600 - S.now()));
   scheduleBeep();
   tick();
   rerenderAll();
@@ -318,6 +332,11 @@ function onStorage(e) {
   if (!S || !e.key || !S.store.keys) return;
   if (e.key === S.store.keys.running) loadFromStore({ signal: false });
   else if (e.key === S.store.keys.spent) rerenderAll();
+  else if (e.key === S.store.keys.prefs) { // 다른 창에서 소리 설정을 바꿨다 — 예약을 새 설정으로, 소리를 껐으면 지금 소리도 멈춘다
+    scheduleBeep();
+    if (!soundOn()) stopRing();
+    rerenderAll();
+  }
 }
 
 // ───────────────────────── 시계 ─────────────────────────
@@ -362,6 +381,7 @@ function setSound(patch) {
   S.store.setPref?.('soundCfg', next);
   S.store.setPref?.('sound', next.volume > 0);
   scheduleBeep(); // 진행 중이면 새 설정으로 다시 예약
+  if (!next.volume) stopRing(); // 크기 0(소리 끔)이면 지금 울리는 소리도 멈춘다
   return next;
 }
 
@@ -377,7 +397,7 @@ export function pushAlsoOn() {
 function signalDone(done, { beepScheduled }) {
   const label = done.target ? `「${done.target.title}」 ${done.minutes}분 끝` : `집중 ${done.minutes}분 끝`;
   // 예약 비프가 없었을 때만 지금 울린다 (예약이 있었으면 이미 제때 울렸다)
-  if (soundOn() && !beepScheduled) S.ring = ringNow(getSound());
+  if (soundOn() && !beepScheduled && !done.hushed && !S.run?.hushed) S.ring = ringNow(getSound());
   if (isRinging()) rerenderAll(); // 「소리 멈추기」 버튼을 보이게
   // 반복은 최대 30초 — 끝나면 「소리 멈추기」 버튼을 거둔다
   if (getSound().repeat) setTimeout(() => { if (S && S.run?.status === 'done') rerenderAll(); }, REPEAT_MAX_MS + 1500);
@@ -506,7 +526,19 @@ function soundHtml() {
 }
 
 function isRinging() {
-  return !!S?.ring?.isRinging?.();
+  return !!S?.ring?.isRinging?.() || ringingElsewhere();
+}
+
+/**
+ * 같은 타이머를 연 다른 창(앱 창·브라우저 탭·대시보드 안)이 울리는 중일 수 있다 — 끝난 지 반복 시간(30초) 안이고
+ * 아직 아무 창에서도 「소리 멈추기」를 안 눌렀으면, 이 창에도 버튼을 보여 여기서 멈출 수 있게 한다(2026-12-01)
+ */
+function ringingElsewhere() {
+  const r = S?.run;
+  if (!r || r.status !== 'done' || r.hushed || !Number.isFinite(r.endAt) || !soundOn()) return false;
+  const span = (getSound().repeat ? REPEAT_MAX_MS : 2500) + 1500;
+  const since = S.now() - r.endAt;
+  return since >= -1000 && since < span;
 }
 
 function pct(r) {
@@ -623,7 +655,7 @@ function onWidgetClick(e) {
     S.store.setPref?.('pushAlso', !pushAlsoOn());
     try { S.onRunChange(S.run && S.run.status === 'running' ? S.run : null); } catch { /* 알림 예약 실패는 타이머와 무관 */ }
     rerenderAll(); refocus(b, '[data-ft-act="spush"]');
-  } else if (act === 'mute') { stopRing(); rerenderAll(); }
+  } else if (act === 'mute') { hushAll(); rerenderAll(); }
   else if (act === 'reveal') revealWidget();
 }
 
