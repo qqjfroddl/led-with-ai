@@ -162,3 +162,13 @@
 @media (prefers-reduced-motion: reduce) {
   .ft-bar i, .ft-float, .ft-badge.is-flash, .ft-pop, .ft-mute { transition: none; animation: none; }
 }
+
+/* 알람 소리가 잠겼을 때 안내(화면을 새로 읽은 뒤) — 누르면 켜진다. 2026-12-02 */
+.ft-unlock {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%;
+  margin-top: 0.6rem; min-height: 36px; padding: 0 0.8rem;
+  border: 1px dashed var(--t-danger); border-radius: var(--t-radius-btn, 10px);
+  background: transparent; color: var(--t-danger); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+}
+.ft-unlock:hover { background: color-mix(in srgb, var(--t-danger) 8%, transparent); }
+.ft-unlock.ft-sm { width: auto; margin-top: 0; min-height: 32px; white-space: nowrap; }

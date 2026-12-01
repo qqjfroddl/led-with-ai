@@ -13,7 +13,7 @@ import {
 } from './timerCore.js';
 import { createLocalStore } from './timerStore.js';
 import {
-  unlockAudio, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted,
+  unlockAudio, audioReady, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted,
 } from './timerAlerts.js';
 import { confirmDialog } from '../../utils/confirm.js';
 import { toast } from '../../utils/toast.js';
@@ -77,6 +77,10 @@ export function initFocusTimer(o = {}) {
   try { store.prune?.(S.getToday()); } catch { /* 정리 실패는 기능에 영향 없음 */ }
 
   on(document, 'click', onDocClick);
+  // 화면을 새로 읽으면(새로고침·대시보드 틀 다시 읽기) 타이머는 이어지지만 소리는 잠긴다 — 브라우저는 사용자가 누른 뒤에만 소리를 허락한다.
+  // 화면 어디든 한 번 누르거나 키를 치면 소리를 깨우고, 끝날 때 울릴 소리를 다시 예약한다(2026-12-02 소장님 「알람이 안 들린다」).
+  on(document, 'pointerdown', () => { if (needsSoundUnlock()) enableSound(); });
+  on(document, 'keydown', () => { if (needsSoundUnlock()) enableSound(); });
   on(document, 'keydown', (e) => { if (e.key === 'Escape' && S?.popEl) closePop(); });
   on(document, 'visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
   on(window, 'pageshow', () => tick()); // 뒤로가기 캐시(bfcache)에서 돌아왔을 때
@@ -356,6 +360,26 @@ function tick() {
   paintFloat();
 }
 
+/** 진행 중인데 소리가 잠겨 끝나도 안 울릴 상태인가 */
+function needsSoundUnlock() {
+  return !!S?.run && S.run.status === 'running' && soundOn() && !audioReady();
+}
+
+/** 사용자 동작 안에서 소리를 깨우고, 깨어나면 끝날 때 소리를 다시 예약한 뒤 안내를 거둔다 */
+function enableSound() {
+  unlockAudio().then((ok) => {
+    if (!ok || !S) return;
+    scheduleBeep();
+    rerenderAll();
+  });
+}
+
+/** 소리가 잠겼을 때의 안내 — 누르면 켜진다 */
+function soundNoticeHtml({ small = false } = {}) {
+  if (!needsSoundUnlock()) return '';
+  return `<button type="button" class="ft-unlock${small ? ' ft-sm' : ''}" data-ft-act="unlock" title="화면을 새로 읽어서 알람 소리가 잠겼습니다. 한 번 누르면 끝날 때 소리가 납니다">${ICON.soundOff}<span>${small ? '알람 소리 켜기' : '알람 소리가 꺼져 있어요 · 눌러서 켜기'}</span></button>`;
+}
+
 /**
  * 끝나는 순간의 비프를 오디오 시계에 미리 예약한다.
  * 백그라운드 탭에서는 setTimeout이 1분 단위로 묶여 늦게 올 수 있지만 오디오 시계는 제때 간다(데스크톱 크롬).
@@ -442,18 +466,18 @@ function pickHtml() {
   const routines = targets.filter((t) => t.kind === 'routine');
   const opt = (t) => `<option value="${esc(targetKey(t))}"${targetKey(t) === p.targetKey ? ' selected' : ''}>${esc(t.title)}</option>`;
   return `
-    <div class="ft-label" id="ft-l-min">얼마나</div>
-    <div class="ft-presets" role="group" aria-labelledby="ft-l-min">
-      ${PRESETS.map((m) => `<button type="button" class="ft-chip" data-ft-act="preset" data-min="${m}" aria-pressed="${p.minutes === m && !customActive}">${m}분</button>`).join('')}
-      <label class="ft-custom${customActive ? ' is-on' : ''}"><input type="number" inputmode="numeric" min="${MIN_MINUTES}" max="${MAX_MINUTES}" step="1" data-ft-act="custom" value="${customActive ? p.minutes : esc(p.custom)}" placeholder="직접" aria-label="직접 입력(${MIN_MINUTES}~${MAX_MINUTES}분)"><span>분</span></label>
-    </div>
-    <p class="ft-error" role="alert" hidden>${MIN_MINUTES}~${MAX_MINUTES}분 사이 숫자로 적어 주세요</p>
     <label class="ft-label" for="ft-target">무엇을 <span>고르면 그 일에 시간이 쌓입니다</span></label>
     <select id="ft-target" class="ft-select" data-ft-act="target">
       <option value="">고르지 않음 — 그냥 집중</option>
       ${todos.length ? `<optgroup label="오늘 할일">${todos.map(opt).join('')}</optgroup>` : ''}
       ${routines.length ? `<optgroup label="오늘 루틴">${routines.map(opt).join('')}</optgroup>` : ''}
     </select>
+    <div class="ft-label" id="ft-l-min">얼마나 <span>누르면 바로 시작합니다</span></div>
+    <div class="ft-presets" role="group" aria-labelledby="ft-l-min">
+      ${PRESETS.map((m) => `<button type="button" class="ft-chip" data-ft-act="preset" data-min="${m}" aria-pressed="${p.minutes === m && !customActive}">${m}분</button>`).join('')}
+      <label class="ft-custom${customActive ? ' is-on' : ''}"><input type="number" inputmode="numeric" min="${MIN_MINUTES}" max="${MAX_MINUTES}" step="1" data-ft-act="custom" value="${customActive ? p.minutes : esc(p.custom)}" placeholder="직접" aria-label="직접 입력(${MIN_MINUTES}~${MAX_MINUTES}분)"><span>분</span></label>
+    </div>
+    <p class="ft-error" role="alert" hidden>${MIN_MINUTES}~${MAX_MINUTES}분 사이 숫자로 적어 주세요</p>
     <button type="button" class="ft-btn ft-primary ft-start" data-ft-act="start">${ICON.play}<span>${p.minutes}분 시작</span></button>`;
 }
 
@@ -472,6 +496,7 @@ function runHtml() {
         <button type="button" class="ft-btn" data-ft-act="pause">${r.status === 'paused' ? '계속' : '멈춤'}</button>
         <button type="button" class="ft-btn" data-ft-act="stop">그만</button>
       </div>
+      ${soundNoticeHtml()}
     </div>`;
 }
 
@@ -588,6 +613,7 @@ function paintFloat(force) {
          ${isRinging() ? `<button type="button" class="ft-icon" data-ft-act="mute" aria-label="소리 멈추기" title="소리 멈추기">${ICON.soundOff}</button>` : ''}
          <button type="button" class="ft-icon" data-ft-act="close" aria-label="닫기">${ICON.close}</button>`
       : `<button type="button" class="ft-f-main" data-ft-act="reveal" aria-label="타이머 위젯으로 가기"><span class="ft-f-clock${mode === 'paused' ? ' is-paused' : ''}" data-ft-live="fclock">${formatClock(remainingMs(r, S.now()))}</span><span class="ft-f-name">${mode === 'paused' ? '멈춤 · ' : ''}${title}</span></button>
+         ${soundNoticeHtml({ small: true })}
          <button type="button" class="ft-btn ft-sm" data-ft-act="stop">그만</button>`;
   } else if (mode !== 'done') {
     const c = el.querySelector('[data-ft-live="fclock"]');
@@ -625,10 +651,12 @@ function onWidgetClick(e) {
   if (!b || !S) return;
   const act = b.dataset.ftAct;
   if (act === 'preset') {
+    // 3분·5분 … 을 누르면 바로 시작한다 — 고르고 또 「시작」을 누르던 두 번 동작을 한 번으로(2026-12-02 소장님 지시)
     S.pick.minutes = Number(b.dataset.min);
     S.pick.custom = '';
-    rerenderAll();
-    b.ownerDocument.querySelector(`.ft-host [data-ft-act="preset"][data-min="${b.dataset.min}"]`)?.focus();
+    begin(targetFromKey(S.pick.targetKey), S.pick.minutes);
+  } else if (act === 'unlock') {
+    enableSound();
   } else if (act === 'start') {
     const host = b.closest('.ft-host');
     const input = host?.querySelector('[data-ft-act="custom"]');
@@ -728,7 +756,7 @@ function openPop(target, anchor) {
   el.innerHTML = `<div class="ft-pop ft-host" role="dialog" aria-modal="false" aria-label="집중 타이머 시작">
       <div class="ft-pop-head"><span class="ft-pop-k">집중 타이머</span><button type="button" class="ft-icon" data-pop="close" aria-label="닫기">${ICON.close}</button></div>
       <div class="ft-pop-title">${target ? `「${esc(target.title)}」` : '그냥 집중'}</div>
-      <div class="ft-presets" role="group" aria-label="얼마나">
+      <div class="ft-presets" role="group" aria-label="얼마나 — 누르면 바로 시작">
         ${PRESETS.map((m) => `<button type="button" class="ft-chip" data-ft-act="preset" data-min="${m}" aria-pressed="${p.minutes === m && !customActive}">${m}분</button>`).join('')}
         <label class="ft-custom${customActive ? ' is-on' : ''}"><input type="number" inputmode="numeric" min="${MIN_MINUTES}" max="${MAX_MINUTES}" step="1" data-ft-act="custom" value="${customActive ? p.minutes : ''}" placeholder="직접" aria-label="직접 입력(${MIN_MINUTES}~${MAX_MINUTES}분)"><span>분</span></label>
       </div>
@@ -770,12 +798,11 @@ function onPopClick(e) {
   if (!b) return;
   if (b.dataset.pop === 'close') { closePop(); return; }
   if (b.dataset.ftAct === 'preset') {
+    // 누르면 바로 시작(2026-12-02 소장님 지시)
     S.pick.minutes = Number(b.dataset.min); S.pick.custom = '';
-    const pop = S.popEl.firstElementChild;
-    pop.querySelectorAll('[data-ft-act="preset"]').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
-    const input = pop.querySelector('[data-ft-act="custom"]'); input.value = ''; input.closest('.ft-custom').classList.remove('is-on');
-    pop.querySelector('.ft-start span').textContent = `${S.pick.minutes}분 시작`;
-    showError(pop, false);
+    const t = S.popTarget;
+    closePop();
+    begin(t, S.pick.minutes);
     return;
   }
   if (b.dataset.pop === 'start') {

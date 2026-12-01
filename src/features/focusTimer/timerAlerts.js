@@ -38,13 +38,20 @@ export function ringOffsets(repeat) {
   return out;
 }
 
+/** 소리를 깨운다. 깨어났으면 true로 풀리는 약속을 돌려준다(사용자 동작 안에서 불러야 실제로 깨어난다) */
 export function unlockAudio() {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+    if (!AC) return Promise.resolve(false);
     if (!ctx) ctx = new AC();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  } catch { /* 소리 없이 계속 */ }
+    if (ctx.state === 'suspended') return ctx.resume().then(() => ctx.state === 'running').catch(() => false);
+    return Promise.resolve(ctx.state === 'running');
+  } catch { return Promise.resolve(false); /* 소리 없이 계속 */ }
+}
+
+/** 지금 소리를 낼 수 있나. 화면을 새로 읽은 뒤에는 한 번 눌러 주기 전까지 false다(브라우저 자동재생 규칙) */
+export function audioReady() {
+  return !!ctx && ctx.state === 'running';
 }
 
 /** 음 하나: 주파수·파형·시작·길이·세기 */
