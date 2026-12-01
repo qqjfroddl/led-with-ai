@@ -8,7 +8,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
 const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 내려감(2026-11-30 404 확인)
-const PROMPT_VERSION = 'block_suggest_v4';
+const PROMPT_VERSION = 'block_suggest_v5'; // v5: 써 둔 초안이 있으면 평가 + 다듬은 안(2026-12-01 소장님 요청)
 const DAILY_LIMIT = 10;
 
 const corsHeaders = {
@@ -120,6 +120,73 @@ function cleanSuggestions(raw: unknown, kind = 'meaning') {
   return out;
 }
 
+// ━━ 초안 다듬기(v5): 목표·실천계획 칸에 이미 적은 내용이 있으면 무작위 후보 대신 그 글을 평가하고 더 좋게 고친 안을 준다
+const REVIEW_RULES = `- 평가(feedback)는 한두 문장, 80자 안팎. 잘된 점 하나를 먼저, 고치면 좋아질 점 하나를 이어서. 훈계·점수 매기기 금지.
+- 사용자의 뜻과 말을 최대한 살린다. 다른 주제로 바꾸지 않는다.`;
+
+/** 초안 줄 나누기 — 앞의 글머리표(· • - 1.)는 떼고 빈 줄은 버린다. 10줄까지 */
+function draftLines(draft: string) {
+  return String(draft || '').split(/\n/).map((l) => l.replace(/^[\s·•\-*]+|^\d+[.)]\s*/g, '').trim()).filter(Boolean).slice(0, 10);
+}
+
+/** ② 올해 목표 — 초안 평가·다듬기 */
+function buildGoalReviewPrompt(domain: string, keyword: string, meaning: string, year: number, draft: string) {
+  const d = (DOMAINS as any)[domain] || DOMAINS.self_dev;
+  const money = domain === 'work_finance' ? '\n- 돈에 관한 목표는 「건강하게」 결(부·대박·경제적 자유 금지).' : '';
+  return `「${d.label}」 영역의 관심 블록 「${keyword}」${meaning ? `(의미: ${meaning})` : ''}에 사용자가 ${year}년 「올해 목표」 초안을 이렇게 적었다: 「${draft}」
+할 일
+1) 책 5장 기준(구체적인가 · 잴 수 있는가 · 이번 주에 바로 시작되는 크기인가 · 블록의 의미와 이어지는가)으로 초안을 평가한다.
+2) 초안의 뜻을 살려 더 좋은 올해 목표 3개를 쓴다: ① 초안을 가장 덜 바꾸고 다듬은 안 ② 더 작게 시작하는 안 ③ 조금 도전하는 안(그래도 현실적으로).
+규칙
+- 목표는 한 문장, 15~45자. 무엇을 얼마나(횟수·양) 또는 언제까지가 드러나게. 「~하기」 또는 「~한다」로 끝낸다.
+${REVIEW_RULES}${money}
+- 키워드에 없는 가족 구성(배우자·자녀·부모)을 지어내지 않는다.
+- 금지어: 갓생, 미라클모닝, 최적화, 루틴 챌린지, 시간 관리, 뒤처지지 않으려면, 도태, 살아남기, 완벽한, 최고의, 점수, 달성률, 순위.
+- 영어, 이모지, 느낌표 금지.
+JSON 객체로만 답한다: {"feedback": "평가", "suggestions": ["안1", "안2", "안3"]}`;
+}
+
+/** ③ 이번 달 실천계획 — 초안 평가·다듬기. 고친 줄은 원래 줄(replaces)을 함께 돌려줘 화면이 그 줄을 바꿔 넣는다 */
+function buildPlanReviewPrompt(domain: string, keyword: string, goal: string, month: string, lines: string[]) {
+  const d = (DOMAINS as any)[domain] || DOMAINS.self_dev;
+  return `「${d.label}」 영역의 관심 블록 「${keyword}」의 올해 목표는 「${goal || '(아직 없음)'}」이다. 사용자가 ${month} 실천계획 초안을 이렇게 적었다:
+${lines.map((l) => `- ${l}`).join('\n')}
+할 일
+1) 책 6장 기준(「무엇(Thing)」이 아니라 오늘 저녁 당장 할 수 있는 「행동(Action)」인가 · 언제·얼마나가 드러나는가 · 올해 목표로 이어지는가)으로 초안을 평가한다.
+2) 고칠 제안 3개를 쓴다. 가장 막연한 줄부터 행동으로 고쳐 쓰고(replaces에 그 원래 줄을 글자 그대로), 초안이 이미 좋으면 목표에 비어 있는 행동을 새로 더한다(replaces는 빈 문자열).
+규칙
+- 행동 한 줄, 10~35자. 「~하기」로 끝낸다. 3개는 서로 다른 행동.
+${REVIEW_RULES}
+- 금지어: 갓생, 미라클모닝, 최적화, 루틴 챌린지, 시간 관리, 뒤처지지 않으려면, 도태, 살아남기, 완벽한, 최고의, 점수, 달성률, 순위.
+- 영어, 이모지, 느낌표 금지.
+JSON 객체로만 답한다: {"feedback": "평가", "items": [{"line": "고친 행동", "replaces": "원래 줄 또는 빈 문자열"}]}`;
+}
+
+/** 초안 다듬기 응답 → {feedback, suggestions, items}. replaces는 초안에 실제로 있는 줄만 인정한다 */
+function parseReview(raw: unknown, kind: string, lines: string[] = []) {
+  let o: any = raw;
+  if (typeof raw === 'string') {
+    const m = raw.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
+    try { o = m ? JSON.parse(m[0]) : {}; } catch { o = {}; }
+  }
+  o = o && typeof o === 'object' ? o : {};
+  let feedback = String(o.feedback ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (BANNED.some((w) => feedback.includes(w)) || /[!🀀-🫿]/u.test(feedback)) feedback = '';
+  if (kind === 'plan') {
+    const raws = Array.isArray(o.items) ? o.items : [];
+    const items: { line: string; replaces: string }[] = [];
+    for (const it of raws) {
+      const [line] = cleanSuggestions([typeof it === 'string' ? it : it?.line], 'plan');
+      if (!line || items.some((x) => x.line === line) || lines.includes(line)) continue;
+      const rep = String(it?.replaces ?? '').replace(/^[\s·•\-*]+|^\d+[.)]\s*/g, '').trim();
+      items.push({ line, replaces: lines.includes(rep) && !items.some((x) => x.replaces === rep) ? rep : '' });
+      if (items.length === 3) break;
+    }
+    return { feedback, suggestions: items.map((x) => x.line), items };
+  }
+  return { feedback, suggestions: cleanSuggestions(o.suggestions || [], kind), items: [] };
+}
+
 /** 서울 기준 오늘 'YYYY-MM-DD' — 하루 상한을 세는 열쇠 */
 function seoulDay(now: Date) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
@@ -161,11 +228,17 @@ serve(async (req) => {
     const unlimited = profile.role === 'admin';
     if (!unlimited && used >= DAILY_LIMIT) return reply(429, { error: 'daily_limit', limit: DAILY_LIMIT, used, message: `오늘 AI 추천은 ${DAILY_LIMIT}번까지입니다. 내일 다시 써 보세요.` });
 
-    const prompt = kind === 'goal' ? buildGoalPrompt(domain, keyword, meaning, year)
-      : kind === 'plan' ? buildPlanPrompt(domain, keyword, goal, month)
+    // 써 둔 초안이 있으면(목표·실천계획) 평가 + 다듬은 안, 없으면 처음부터 후보 3개
+    const draft = kind === 'goal' ? cleanInput(body.draft, 300) : '';
+    const lines = kind === 'plan' ? draftLines(String(body.draft ?? '').slice(0, 1200)) : [];
+    const review = !!draft || lines.length > 0;
+    const prompt = kind === 'goal' ? (draft ? buildGoalReviewPrompt(domain, keyword, meaning, year, draft) : buildGoalPrompt(domain, keyword, meaning, year))
+      : kind === 'plan' ? (lines.length ? buildPlanReviewPrompt(domain, keyword, goal, month, lines) : buildPlanPrompt(domain, keyword, goal, month))
       : buildPrompt(domain, keyword, meaning);
-    const systemInstruction = '당신은 「인생관리시스템」 책의 9블록 작성을 돕는 조용한 글쓰기 도우미입니다. 사용자의 관심을 사용자의 말로 이어 줍니다. JSON 배열로만 답합니다.';
+    const systemInstruction = `당신은 「인생관리시스템」 책의 9블록 작성을 돕는 조용한 글쓰기 도우미입니다. 사용자의 관심을 사용자의 말로 이어 줍니다. ${review ? 'JSON 객체' : 'JSON 배열'}로만 답합니다.`;
     let suggestions: string[] = [];
+    let feedback = '';
+    let items: { line: string; replaces: string }[] = [];
     let usedModel = GEMINI_MODEL;
     let lastErr = '';
     for (const model of [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
@@ -175,12 +248,14 @@ serve(async (req) => {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.9, maxOutputTokens: 600, responseMimeType: 'application/json', thinkingConfig: model.includes('2.5') ? { thinkingBudget: 0 } : undefined },
+            generationConfig: { temperature: review ? 0.6 : 0.9, maxOutputTokens: review ? 900 : 600, responseMimeType: 'application/json', thinkingConfig: model.includes('2.5') ? { thinkingBudget: 0 } : undefined },
           }),
         });
         if (!r.ok) { lastErr = `${model} ${r.status}`; if (r.status === 429 || r.status >= 500) { await new Promise((ok) => setTimeout(ok, 600 * (attempt + 1))); continue; } break; }
         const data = await r.json();
-        suggestions = cleanSuggestions(data.candidates?.[0]?.content?.parts?.[0]?.text || '', kind);
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (review) ({ feedback, suggestions, items } = parseReview(text, kind, lines));
+        else suggestions = cleanSuggestions(text, kind);
         usedModel = model;
       }
       if (suggestions.length >= 2) break;
@@ -191,7 +266,7 @@ serve(async (req) => {
       { user_id: user.id, scope: 'block_suggest', period_key: day, count: used + 1 },
       { onConflict: 'user_id,scope,period_key' },
     );
-    return reply(200, { success: true, kind, suggestions, remaining: unlimited ? null : DAILY_LIMIT - used - 1, used: used + 1, model: usedModel, prompt_version: PROMPT_VERSION });
+    return reply(200, { success: true, kind, review, feedback, items, suggestions, remaining: unlimited ? null : DAILY_LIMIT - used - 1, used: used + 1, model: usedModel, prompt_version: PROMPT_VERSION });
   } catch (e) {
     console.error('[ai-block-suggest]', e);
     return reply(500, { error: 'Internal server error' });

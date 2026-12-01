@@ -242,3 +242,7 @@
   .plan-mmap .plan-mcell.is-void { display: none; }
 }
 .plan-mmap .plan-mcell.is-void { opacity: .45; }
+/* AI 초안 다듬기(v5) — 한마디 평가 · 바꿀 원래 줄 */
+.plan-ai-feedback { flex-basis: 100%; margin: .1rem 0 0; padding: .5rem .7rem; border-radius: 10px; background: var(--t-accent-soft); color: var(--t-text); font-size: .86rem; line-height: 1.55; word-break: keep-all; }
+.plan-ai-feedback b { color: var(--t-accent); margin-right: .3rem; font-size: .78rem; }
+.plan-ai-was { color: var(--t-muted); font-size: .78rem; }

@@ -1,5 +1,5 @@
 // 오늘 페이지 (루틴 + 할일)
-import { matchesDayType } from '../utils/routineDayType.js';
+import { matchesDayType, isWeekendDateStr } from '../utils/routineDayType.js';
 import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
@@ -550,6 +550,11 @@ async function loadRoutines(date, profile) {
 
     // ✅ 날짜 기준 필터링 적용
     const todayRoutines = routines.filter(routine => isRoutineDue(routine, date));
+    // 「주중만(주말은 쉼)」: 주말에 할 루틴이 하나도 없고 이번 달 주중 루틴이 있으면 쉬는 날로 보인다(2026-12-01)
+    routineRestDay = todayRoutines.length === 0 && isWeekendDateStr(date) && routines.some((r) => {
+      const sc = typeof r.schedule === 'string' ? (() => { try { return JSON.parse(r.schedule); } catch { return null; } })() : r.schedule;
+      return sc?.day_type === 'weekday' && !r.deleted_at && (sc.type !== 'monthly' || sc.month === `${date.slice(0, 7)}-01`);
+    });
 
     // 루틴 로그 조회
     const { data: logs } = await supabase
@@ -587,6 +592,8 @@ async function loadRoutines(date, profile) {
     console.error('Error loading routines:', error);
   }
 }
+
+let routineRestDay = false;
 
 function renderRoutines(morningRoutines, daytimeRoutines, nightRoutines, checkedRoutineIds, date, profile) {
   const morningList = document.getElementById('morning-routines-list');
@@ -677,6 +684,9 @@ function renderRoutines(morningRoutines, daytimeRoutines, nightRoutines, checked
   // 전체 데이터 없음 처리
   if (sortedMorningRoutines.length === 0 && sortedDaytimeRoutines.length === 0 && sortedNightRoutines.length === 0) {
     document.getElementById('routines-content').style.display = 'none';
+    noData.innerHTML = routineRestDay
+      ? '<p class="fwt-600 c-text">오늘은 루틴 쉬는 날입니다</p><p class="fz-0_875rem">주중(월~금)에만 하는 루틴이라 주말은 실천율에서 빠집니다. <a class="c-accent td-underline" href="#/goals">루틴 관리</a>에서 바꿀 수 있어요.</p>'
+      : '<p>오늘 수행할 루틴이 없습니다.</p><a class="c-accent td-underline" href="#/goals">루틴 관리에서 루틴을 등록하세요</a>';
     noData.style.display = 'block';
   } else {
     document.getElementById('routines-content').style.display = 'block';

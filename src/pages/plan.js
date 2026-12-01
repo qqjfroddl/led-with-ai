@@ -388,7 +388,7 @@ function goalFormHtml(mode, value, submitLabel, note = '', optional = false) {
   return `<form data-form="goal" data-mode="${mode}" class="plan-form">
     ${note ? `<p class="plan-form-note">${note}</p>` : ''}
     <input name="goal" maxlength="${LIMITS.goal}" value="${esc(value)}" placeholder="${PROMPTS.goal}${optional ? ' (선택)' : ''}" aria-label="올해 목표" autocomplete="off">
-    ${aiHostHtml('goal', '작게 시작할 수 있는 목표 후보 3개를 드립니다')}
+    ${aiHostHtml('goal', '비어 있으면 목표 후보 3개, 적어 두었으면 평가하고 다듬은 안을 드립니다')}
     <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="cancel">취소</button><button type="submit" class="plan-btn">${submitLabel}</button></div>
   </form>`;
 }
@@ -495,7 +495,7 @@ function monthCellHtml(b) {
       <b class="plan-mcell-kw">${esc(b.keyword)}</b>${goalLine}
       <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="${esc(b.keyword)} 이번 달 실천계획">${esc(p?.plan_text || '')}</textarea>
       ${planExamplesHtml(b, p?.plan_text)}
-      ${aiHostHtml('plan', '올해 목표에 맞춰 이번 달 행동 후보 3개를 드립니다')}
+      ${aiHostHtml('plan', '비어 있으면 행동 후보 3개, 적어 두었으면 평가하고 막연한 줄을 행동으로 다듬어 드립니다')}
       <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="plan-cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
     </form>`;
   }
@@ -556,17 +556,24 @@ async function aiSuggest(btn) {
   if (!keyword) { note.textContent = '키워드를 먼저 적어 주세요'; form?.keyword?.focus(); return; }
   const domain = kind === 'meaning' ? form.dataset.domain : b.domain;
   const goal = kind === 'plan' ? (currentGoal(S.data.goals, b.id, S.year)?.goal || '') : '';
+  // 써 둔 목표·계획이 있으면 AI가 그것을 평가하고 다듬은 안을 준다(2026-12-01 소장님 요청)
+  const draft = kind === 'goal' ? (form?.goal?.value || '').trim() : kind === 'plan' ? (form?.plan?.value || '').trim() : '';
   btn.disabled = true; btn.setAttribute('aria-busy', 'true');
-  note.textContent = '문장을 고르는 중…';
+  note.textContent = draft ? '적어 둔 내용을 살펴보는 중…' : '문장을 고르는 중…';
   list.innerHTML = '';
+  host.querySelector('.plan-ai-feedback')?.remove();
   const r = await suggest({
-    kind, domain, keyword, goal, year: S.year, month: monthLabel(S.month),
+    kind, domain, keyword, goal, year: S.year, month: monthLabel(S.month), draft,
     meaning: kind === 'meaning' ? form.meaning?.value || '' : b?.meaning || '',
   });
   btn.disabled = false; btn.removeAttribute('aria-busy');
   if (!r.ok) { note.textContent = r.message; return; }
-  list.innerHTML = r.suggestions.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('');
-  note.textContent = `${kind === 'plan' ? '누르면 계획에 한 줄씩 더해집니다' : '골라서 내 말로 고쳐 쓰세요'}${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : r.used != null ? ` · 오늘 ${r.used}번째` : ''}`;
+  if (r.review && r.feedback) list.insertAdjacentHTML('beforebegin', `<p class="plan-ai-feedback"><b>AI 한마디</b> ${esc(r.feedback)}</p>`);
+  const picks = r.items?.length ? r.items : r.suggestions.map((x) => ({ line: x, replaces: '' }));
+  list.innerHTML = picks.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x.line)}" data-replaces="${esc(x.replaces || '')}" aria-pressed="false">${x.replaces ? `<small class="plan-ai-was">「${esc(x.replaces)}」 →</small> ` : ''}${esc(x.line)}</button>`).join('');
+  const how = kind === 'plan' ? (r.review ? '누르면 그 줄을 바꾸거나(→ 표시) 새 줄로 더합니다' : '누르면 계획에 한 줄씩 더해집니다')
+    : r.review ? '적어 둔 목표를 다듬은 안입니다. 골라서 내 말로 고쳐 쓰세요' : '골라서 내 말로 고쳐 쓰세요';
+  note.textContent = `${how}${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : r.used != null ? ` · 오늘 ${r.used}번째` : ''}`;
   btn.lastChild.textContent = '다른 후보';
 }
 
@@ -622,7 +629,10 @@ function onClick(e) {
     const field = kind === 'goal' ? form?.goal : kind === 'plan' ? form?.plan : form?.meaning;
     if (field && kind === 'plan') {
       const lines = field.value.split('\n').map((x) => x.trim()).filter(Boolean);
-      if (!lines.includes(t.dataset.text)) field.value = [...lines, t.dataset.text].join('\n'); // 계획은 한 줄씩 더한다
+      const bare = (l) => l.replace(/^[\s·•\-*]+|^\d+[.)]\s*/g, '').trim();
+      const at = t.dataset.replaces ? lines.findIndex((l) => bare(l) === t.dataset.replaces) : -1;
+      if (at >= 0) { const prefix = lines[at].match(/^[\s·•\-*]+/)?.[0] || ''; lines[at] = prefix + t.dataset.text; field.value = lines.join('\n'); } // 그 줄을 다듬은 줄로 바꾼다
+      else if (!lines.map(bare).includes(t.dataset.text)) field.value = [...lines, (lines.at(-1)?.match(/^[\s·•\-*]+/)?.[0] || '') + t.dataset.text].join('\n'); // 새 줄은 위 줄 글머리를 따라 더한다
       field.focus();
     } else if (field) { field.value = t.dataset.text; field.focus(); field.select?.(); }
     t.closest('.plan-ai-list')?.querySelectorAll('[data-act="ai-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
