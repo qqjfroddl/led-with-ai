@@ -948,7 +948,8 @@ function renderTodos(todosList, date, profile, timezone) {
 
 function setupEventHandlers(date, profile, timezone) {
   // ✅ 이벤트 리스너 중복 등록 방지: cloneNode 패턴 사용
-  const setupToggle = (buttonId, contentId) => {
+  // onOpen: 펼칠 때 더 할 일(하루 성찰은 폼까지 연다 — 2026-12-02 소장님: 화살표로 펼쳐도 안 보이던 문제)
+  const setupToggle = (buttonId, contentId, onOpen) => {
     const button = document.getElementById(buttonId);
     if (!button) return;
     
@@ -968,9 +969,11 @@ function setupEventHandlers(date, profile, timezone) {
         return;
       }
       
-      if (content && content.style.display === 'none') {
+      // 숨김은 style뿐 아니라 class(d-none)로도 걸려 있다 → 실제 보이는지로 판단
+      if (content && getComputedStyle(content).display === 'none') {
         content.style.display = 'block';
         icon.setAttribute('data-lucide', 'chevron-down');
+        onOpen?.();
       } else if (content) {
         content.style.display = 'none';
         icon.setAttribute('data-lucide', 'chevron-up');
@@ -988,7 +991,10 @@ function setupEventHandlers(date, profile, timezone) {
   setupToggle('toggle-todos', 'todos-content');
   
   // 하루 성찰 토글
-  setupToggle('toggle-reflection', 'reflection-content');
+  setupToggle('toggle-reflection', 'reflection-content', () => {
+    const form = document.getElementById('reflection-form-container');
+    if (form) form.style.display = 'block';
+  });
 
   // 집중 타이머·사진 위젯 토글 (인생관리 2.0)
   setupToggle('toggle-quote', 'quote-content');

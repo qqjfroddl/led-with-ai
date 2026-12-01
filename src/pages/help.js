@@ -74,6 +74,12 @@ export async function renderHelp() {
       <p class="help-lead">처음이라면 위에서부터 5분만 읽어 보세요. 움직이는 그림을 보면 어디를 누르는지 바로 알 수 있습니다.</p>
     </header>
 
+    <a class="help-whatsnew" href="/guide/whats-new.html" target="_blank" rel="noopener">
+      <span class="help-whatsnew-tag">2.0</span>
+      <span class="help-whatsnew-text"><b>달라진 점 한눈에 보기</b><small>새 메뉴·꾸미기·관심 지도·주간계획을 화면과 함께 정리했습니다</small></span>
+      <span class="help-whatsnew-go" aria-hidden="true">↗</span>
+    </a>
+
     ${youtubeBlock()}
 
     <nav class="help-toc" aria-label="사용 방법 목차">
