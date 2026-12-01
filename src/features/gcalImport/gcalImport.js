@@ -69,11 +69,23 @@ function listHtml({ date, events, feeds, done }) {
     <div class="gi-acts"><button type="button" class="gi-btn gi-ghost" data-gi="close">닫기</button><button type="button" class="gi-btn gi-primary" data-gi="import" disabled>고른 일정을 할일로</button></div>`;
 }
 
-async function loadFeeds() {
+export async function loadFeeds() {
   const { data, error } = await supabase.from('calendar_feeds').select('id, label, last_error').order('created_at');
   if (error) { if (isNotMigrated(error)) return null; throw error; }
   return data || [];
 }
+
+/** 기간 일정(주간계획 주간·월간 보기) → { feeds, days: {날짜: 일정[]} } */
+export async function fetchRange(from, to) {
+  const { data } = await supabase.auth.getSession();
+  const r = await fetch(`/api/gcal-events?from=${from}&to=${to}`, { headers: { Authorization: `Bearer ${data?.session?.access_token || ''}` } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || !body.ok) throw new Error(body.error || `http_${r.status}`);
+  return body;
+}
+
+/** 연결한 캘린더가 바뀌면 주간계획 화면이 다시 읽는다 */
+const feedsChanged = () => window.dispatchEvent(new CustomEvent('led:gcal-feeds'));
 
 async function fetchEvents(date) {
   const { data } = await supabase.auth.getSession();
@@ -135,7 +147,7 @@ export async function openGcalImport({ userId, date, onImported }) {
       if (act === 'del') {
         const { error } = await supabase.from('calendar_feeds').delete().eq('id', e.target.closest('[data-gi]').dataset.id);
         if (error) { toast('빼지 못했습니다.'); return; }
-        feeds = await loadFeeds(); showSetup();
+        feeds = await loadFeeds(); feedsChanged(); showSetup();
       }
     });
     el.querySelector('[data-gi-form]').addEventListener('submit', async (e) => {
@@ -148,6 +160,7 @@ export async function openGcalImport({ userId, date, onImported }) {
       if (error) { console.error(error); msg.hidden = false; msg.textContent = '저장하지 못했습니다. 주소를 확인해 주세요.'; return; }
       toast('구글 캘린더를 연결했습니다', 'success');
       feeds = await loadFeeds();
+      feedsChanged();
       showList();
     });
   }

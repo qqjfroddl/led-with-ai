@@ -22,7 +22,8 @@ export async function renderNavigation(currentRoute, profile) {
         { path: '/plan', label: '관심·목표', icon: 'map' },          // 관심·목표 관리: 9블록 → 올해 목표 → 월 실천계획 (2026-11-30)
         { path: '/goals', label: '루틴 관리', icon: 'sunrise' },     // 예전 「목표관리」 — 월간 데일리 루틴·루틴 세부 설정만
         { path: '/projects', label: '프로젝트', icon: 'folder-kanban' },
-        { path: '/recurring', label: '반복업무', icon: 'repeat' }
+        { path: '/recurring', label: '반복업무', icon: 'repeat' },
+        { path: '/week-plan', label: '주간계획', icon: 'calendar-clock' } // 구글 캘린더 주간·월간 보기로 주간계획을 갈음 — 「오늘」 바로 위(2026-12-01 소장님)
       ]
     },
     {

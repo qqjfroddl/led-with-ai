@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventsOnDay, dayWindow, FEED_URL_RE } from '../api/_lib/ical-events.js';
+import { eventsOnDay, eventsInRange, dayWindow, FEED_URL_RE } from '../api/_lib/ical-events.js';
 
 const TZ = `BEGIN:VTIMEZONE
 TZID:Asia/Seoul
@@ -51,6 +51,23 @@ test('반복 일정·그 회차만 바꾼 예외·그 회차 삭제(EXDATE)', ()
   assert.deepEqual(eventsOnDay(ics, '2026-11-24').map((x) => x.title), ['매일 운동']);
 });
 
+test('기간 조회: 날짜별로 나눔·여러 날 종일·자정 넘는 일정·반복', () => {
+  const ics = cal(
+    ev('UID:r1\nSUMMARY:출장\nDTSTART;VALUE=DATE:20261201\nDTEND;VALUE=DATE:20261203'),
+    ev('UID:r2\nSUMMARY:야간 작업\nDTSTART;TZID=Asia/Seoul:20261202T230000\nDTEND;TZID=Asia/Seoul:20261203T010000'),
+    ev('UID:r3\nSUMMARY:주간 회의\nDTSTART;TZID=Asia/Seoul:20261102T100000\nDTEND;TZID=Asia/Seoul:20261102T110000\nRRULE:FREQ=WEEKLY;BYDAY=MO'),
+  );
+  const r = eventsInRange(ics, '2026-11-30', '2026-12-06');
+  assert.deepEqual(Object.keys(r), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+  assert.deepEqual(r['2026-11-30'].map((x) => x.title), ['주간 회의']);
+  assert.deepEqual(r['2026-12-01'].map((x) => x.title), ['출장']);
+  assert.deepEqual(r['2026-12-02'].map((x) => [x.title, x.start, x.end]), [['출장', null, null], ['야간 작업', '23:00', '23:59']]);
+  assert.deepEqual(r['2026-12-03'].map((x) => [x.title, x.start]), [['야간 작업', '00:00']]);
+  assert.deepEqual(r['2026-12-06'], []);
+  // 하루 조회와 결과가 같다
+  assert.deepEqual(eventsOnDay(ics, '2026-12-02'), r['2026-12-02']);
+});
+
 import { fetchFeed } from '../api/gcal-events.js';
 
 test('fetchFeed: 구글 주소만, 5분 캐시, 사라진 주소', async () => {
@@ -65,4 +82,25 @@ test('fetchFeed: 구글 주소만, 5분 캐시, 사라진 주소', async () => {
   await assert.rejects(fetchFeed('https://evil.example/a.ics', { fetchImpl: ok }), /bad_url/);
   const U2 = U.replace('private-1', 'private-2');
   await assert.rejects(fetchFeed(U2, { fetchImpl: async () => ({ ok: false, status: 404 }) }), (e) => e.code === 'gone');
+});
+
+import { parseRange, mergeDays } from '../api/gcal-events.js';
+
+test('기간 파라미터: 하루·기간·42일 넘음·거꾸로', () => {
+  const q = (o) => new URLSearchParams(o);
+  assert.deepEqual(parseRange(q({ date: '2026-12-01' })), { date: '2026-12-01', from: '2026-12-01', to: '2026-12-01' });
+  assert.deepEqual(parseRange(q({ from: '2026-11-30', to: '2026-12-06' })), { date: null, from: '2026-11-30', to: '2026-12-06' });
+  assert.ok(parseRange(q({ from: '2026-11-30', to: '2026-12-06' })));
+  assert.equal(parseRange(q({ from: '2026-11-01', to: '2026-12-31' })), null);
+  assert.equal(parseRange(q({ from: '2026-12-06', to: '2026-11-30' })), null);
+  assert.equal(parseRange(q({ date: '12/01' })), null);
+  assert.equal(parseRange(q({})), null);
+});
+
+test('캘린더 여러 개 합치기: 날짜마다 종일 먼저·시각 순', () => {
+  const a = { '2026-12-01': [{ title: 'B', start: '14:00', allDay: false }] };
+  const b = { '2026-12-01': [{ title: 'A', start: '09:00', allDay: false }, { title: '종일', start: null, allDay: true }] };
+  const m = mergeDays([a, b], '2026-11-30', '2026-12-01');
+  assert.deepEqual(m['2026-11-30'], []);
+  assert.deepEqual(m['2026-12-01'].map((x) => x.title), ['종일', 'A', 'B']);
 });

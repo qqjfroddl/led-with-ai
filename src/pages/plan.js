@@ -43,6 +43,7 @@ export async function renderPlan() {
     editing: null,           // 'block' | 'goal-new' | 'goal-edit' | 'goal-close:done' | 'goal-close:dropped'
     planEdit: null,          // 아래 「이번 달 실천계획」에서 바로 고치는 블록 id
     activity: null,          // 블록별 그 달 실적(blockMonthSummary) · 루틴 후보 · 루틴 연결
+    unlinkedOpen: false,     // 「블록에 안 걸린 것」 — 들어올 때마다 접힘, 이 화면 안에서는 펼친 상태 유지(2026-12-01 소장님)
     busy: false, notMigrated: false, loadError: null,
   };
 
@@ -70,6 +71,7 @@ export async function renderPlan() {
       root.addEventListener('click', onClick);
       root.addEventListener('change', onChange);
       root.addEventListener('submit', onSubmit);
+      root.addEventListener('toggle', (e) => { if (e.target.classList?.contains('plan-unlinked')) S.unlinkedOpen = e.target.open; }, true); // toggle은 버블링하지 않아 잡기(capture)로
       if (!keyBound) { document.addEventListener('keydown', onKey); keyBound = true; }
       renderIntro();
       await reload();
@@ -525,11 +527,17 @@ function unlinkedHtml() {
     ...projFree.map((p) => `<li><span class="plan-item-ico"><i data-lucide="folder-kanban" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(p.name)}</div><div class="plan-item-s">프로젝트 · ${DOMAIN_LABEL[p.category] || ''}</div></div>${blockSelect('project', p.id, p.name)}</li>`),
     ...recFree.map((t) => `<li><span class="plan-item-ico"><i data-lucide="repeat" aria-hidden="true"></i></span><div class="plan-item-text"><div class="plan-item-t">${esc(t.title)}</div><div class="plan-item-s">반복업무 · ${CATEGORY_LABEL[t.category] || ''} · ${describeRepeat(t)}</div></div>${blockSelect('recurring', t.id, t.title)}</li>`),
   ];
-  return `<section class="plan-card plan-unlinked">
-    <h2 class="plan-card-title">블록에 안 걸린 것</h2>
-    <p class="plan-card-sub">모든 일이 블록에 속할 필요는 없습니다. 걸고 싶을 때만 거세요. 루틴은 <a href="#/goals">계획 › 루틴 관리</a>에서 정합니다.</p>
-    ${rows.length ? `<ul class="plan-outl">${rows.join('')}</ul>` : '<p class="plan-none">없습니다. 루틴·프로젝트·반복업무 화면에서 새로 만들 수 있어요.</p>'}
-  </section>`;
+  // 2026-12-01 소장님: 펼쳐 있으면 해야 할 일처럼 압박 → 접어 두고, 「안 걸어도 된다」 설명은 제목 옆에 늘 보이게
+  return `<details class="plan-card plan-unlinked"${S.unlinkedOpen ? ' open' : ''}>
+    <summary class="plan-unlinked-sum">
+      <span class="plan-unlinked-title"><span class="plan-card-title">블록에 안 걸린 것</span><span class="plan-unlinked-n">${rows.length}개</span></span>
+      <span class="plan-unlinked-desc">모든 일이 블록에 속할 필요는 없습니다. 걸고 싶을 때만 거세요.</span>
+    </summary>
+    <div class="plan-unlinked-body">
+      <p class="plan-card-sub">루틴은 <a href="#/goals">계획 › 루틴 관리</a>에서 정합니다.</p>
+      ${rows.length ? `<ul class="plan-outl">${rows.join('')}</ul>` : '<p class="plan-none">없습니다. 루틴·프로젝트·반복업무 화면에서 새로 만들 수 있어요.</p>'}
+    </div>
+  </details>`;
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 이벤트

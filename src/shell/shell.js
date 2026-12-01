@@ -25,6 +25,7 @@ export function applyLook(next = look) {
   root.dataset.mmenu = look.mmenu;
   root.dataset.check = look.check;
   root.dataset.bigdate = look.bigDate ? '1' : '0';
+  root.dataset.bands = look.bands ? '1' : '0'; // 주간계획 7영역 띠
   // 할일·루틴 옆 ▶·누적 시간은 타이머 카드와 따로 켜고 끈다(CSS) — ▶는 팝업으로 혼자 동작한다
   root.dataset.timer = look.timerPlay ? 'on' : 'off';
   // 사이드바 폭·접기(PC)
@@ -271,6 +272,11 @@ function renderPanelBody() {
     <section class="look-sec">
       <h3>날짜</h3>
       <div class="look-row">${chip('bigDate', 'false', '보통', !look.bigDate)}${chip('bigDate', 'true', '크게', look.bigDate)}</div>
+    </section>
+    <section class="look-sec">
+      <h3>주간계획</h3>
+      <div class="look-sub">주간 보기에 하루 7영역 띠 (아침·1교시·점심·2교시·3교시·저녁·밤)</div>
+      <div class="look-row">${chip('bands', 'true', '보이기', look.bands)}${chip('bands', 'false', '숨기기', !look.bands)}</div>
     </section>
     <section class="look-sec">
       <h3>메뉴 위치</h3>

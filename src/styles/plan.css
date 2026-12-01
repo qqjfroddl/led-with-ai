@@ -215,6 +215,16 @@
 /* 이번 달 실천계획 — 전체 폭, 위 지도와 같은 3×3, 칸에서 바로 입력(2026-11-30 소장님 결정) */
 .plan-month { margin-top: 1.1rem; }
 .plan-unlinked { margin-top: 1.1rem; }
+/* 「블록에 안 걸린 것」 접기(2026-12-01) — 제목 옆 설명은 접혀도 보인다 */
+.plan-unlinked-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; cursor: pointer; list-style: none; }
+.plan-unlinked-sum::-webkit-details-marker { display: none; }
+.plan-unlinked-sum::before { content: '▸'; color: var(--t-muted); font-size: .9rem; transition: transform .15s; align-self: center; }
+.plan-unlinked[open] .plan-unlinked-sum::before { transform: rotate(90deg); }
+.plan-unlinked-title { display: inline-flex; align-items: baseline; gap: .4rem; }
+.plan-unlinked-title .plan-card-title { margin: 0; }
+.plan-unlinked-n { font-size: .85rem; font-weight: 700; color: var(--t-accent); }
+.plan-unlinked-desc { font-size: 1rem; color: var(--t-text2); line-height: 1.5; }
+.plan-unlinked-body { margin-top: .8rem; }
 .plan-mmap { display: grid; grid-template-columns: 88px repeat(3, minmax(0, 1fr)); gap: .6rem; }
 .plan-mmap .plan-mcell { min-height: 128px; padding: .75rem .8rem; gap: .35rem; justify-content: flex-start; }
 .plan-mmap .plan-mcell:hover:not(.is-editing):not(.is-void) { border-color: var(--t-accent-line); background: var(--t-accent-soft); }

@@ -41,6 +41,7 @@ export const DEFAULT_LOOK = Object.freeze({
   accent: null,      // null = 테마 기본 포인트
   check: 'progress', // 2026-11-30 소장님: 진행중을 기본으로
   bigDate: false,
+  bands: true,       // 주간계획 주간 보기에 하루 7영역(아침·1교시…밤) 옅은 띠 — 2026-12-01 소장님
   cols: 2,           // 컴퓨터(폭 900px 이상) 오늘 화면 칸 수(1|2)
   timerPlay: true,
   sideW: 216,        // 사이드바 폭(px, 160~320) — 경계를 끌어서 조절
@@ -86,6 +87,7 @@ export function normalizeLook(raw) {
     // v1 저장값의 'basic'은 고른 게 아니라 옛 기본값이었다 → 한 번만 새 기본(progress)으로 옮긴다
     check: (raw.v ?? 1) < 2 && raw.check === 'basic' ? d.check : oneOf(raw.check, CHECKS.map((c) => c.id), d.check),
     bigDate: raw.bigDate === true,
+    bands: raw.bands !== false,
     cols: raw.cols === 1 ? 1 : 2,
     mcols: raw.mcols === 1 ? 1 : 2,
     timerPlay: raw.timerPlay !== false,

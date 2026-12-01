@@ -1,0 +1,109 @@
+/* 계획 › 주간계획 — 구글 캘린더 주간·월간 보기 (2026-12-01) */
+.wp { word-break: keep-all; }
+.wp-loading { color: var(--t-muted); padding: 1rem 0; }
+.wp-head { margin-bottom: .9rem; }
+.wp-title { display: flex; align-items: center; gap: .45rem; margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--t-text); }
+.wp-title svg { width: 22px; height: 22px; color: var(--t-accent); }
+.wp-sub { margin: .25rem 0 0; font-size: .9rem; color: var(--t-muted); }
+.wp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-top: .9rem; }
+.wp-seg { display: inline-flex; border: 1px solid var(--t-line2, var(--t-line)); border-radius: 10px; overflow: hidden; }
+.wp-seg button { font: inherit; font-size: .88rem; padding: .4rem .9rem; background: var(--t-surface); color: var(--t-text2); border: 0; cursor: pointer; }
+.wp-seg button[aria-pressed="true"] { background: var(--t-accent); color: var(--t-on-accent, #fff); font-weight: 700; }
+.wp-nav { display: inline-flex; align-items: center; gap: .35rem; }
+.wp-range { min-width: 11.5em; text-align: center; font-weight: 700; color: var(--t-text); font-size: .95rem; }
+.wp-tools { display: inline-flex; align-items: center; gap: .5rem; margin-left: auto; flex-wrap: wrap; }
+.wp-icon { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--t-line); border-radius: 10px; background: var(--t-surface); color: var(--t-text2); cursor: pointer; }
+.wp-icon svg { width: 18px; height: 18px; }
+.wp-btn { display: inline-flex; align-items: center; height: 34px; padding: 0 .75rem; border: 1px solid var(--t-line); border-radius: 10px; background: var(--t-surface); color: var(--t-text2); font: inherit; font-size: .85rem; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.wp-link { font: inherit; font-size: .85rem; color: var(--t-accent); background: none; border: 0; padding: .2rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.wp-icon:hover, .wp-btn:hover { border-color: var(--t-accent-line); color: var(--t-accent); }
+.wp-warn { margin: 0 0 .7rem; padding: .6rem .8rem; border-radius: 10px; background: var(--t-danger-soft, #fdecea); color: var(--t-danger, #b3261e); font-size: .88rem; }
+.wp-foot { margin: .6rem 0 0; font-size: .8rem; color: var(--t-muted); }
+.wp-view.is-busy { opacity: .55; }
+
+/* 연결 전 */
+.wp-empty { text-align: center; padding: 2.2rem 1.2rem; background: var(--t-surface); border: 1px dashed var(--t-accent-line); border-radius: 16px; }
+.wp-empty-ico { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--t-accent-soft); color: var(--t-accent); }
+.wp-empty-ico svg { width: 30px; height: 30px; }
+.wp-empty h2 { margin: .8rem 0 .4rem; font-size: 1.12rem; color: var(--t-text); }
+.wp-empty p { margin: 0 auto; max-width: 34em; color: var(--t-text2); font-size: .92rem; line-height: 1.7; }
+.wp-primary { margin-top: 1rem; font: inherit; font-weight: 700; font-size: .95rem; padding: .7rem 1.3rem; border: 0; border-radius: 12px; background: var(--t-accent); color: var(--t-on-accent, #fff); cursor: pointer; }
+.wp-empty .wp-empty-note { margin-top: .8rem; font-size: .8rem; color: var(--t-muted); }
+
+/* 주간 보기 */
+.wp-week { --wp-gut: 46px; background: var(--t-surface); border: 1px solid var(--t-line); border-radius: 14px; overflow: hidden; }
+.wp-grid-head, .wp-grid-ad { display: grid; grid-template-columns: var(--wp-gut) repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--t-line); }
+.wp-corner { display: block; }
+.wp-dh { display: flex; flex-direction: column; align-items: center; gap: .05rem; padding: .45rem 0; font: inherit; background: none; border: 0; border-left: 1px solid var(--t-line); color: var(--t-text2); cursor: pointer; }
+.wp-dh:hover { background: var(--t-accent-soft); }
+.wp-dh-w { font-size: .78rem; color: var(--t-muted); }
+.wp-dh-n { font-size: 1.05rem; font-weight: 700; }
+.wp-dh.is-sun .wp-dh-w, .wp-mh.is-sun { color: #c0453a; }
+.wp-dh.is-sat .wp-dh-w, .wp-mh.is-sat { color: #3d6fb6; }
+.wp-dh.is-today .wp-dh-n { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--t-accent); color: var(--t-on-accent, #fff); }
+.wp-ad-label { font-size: .72rem; color: var(--t-muted); text-align: center; padding-top: .35rem; }
+.wp-ad { border-left: 1px solid var(--t-line); padding: .25rem; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.wp-chip { display: block; font-size: .75rem; padding: .12rem .35rem; border-radius: 6px; background: var(--t-accent-soft); color: var(--t-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-scroll { max-height: min(70vh, 640px); overflow-y: auto; }
+.wp-grid-body { position: relative; display: grid; grid-template-columns: var(--wp-gut) 1fr; }
+.wp-hours { position: relative; }
+.wp-hours span { position: absolute; right: 6px; transform: translateY(-50%); font-size: .7rem; color: var(--t-muted); }
+.wp-hours span:first-child { transform: none; }
+.wp-bands { position: absolute; inset: 0 0 0 var(--wp-gut); pointer-events: none; }
+.wp-band { position: absolute; left: 0; right: 0; border-top: 1px solid var(--t-line); }
+.wp-band.is-alt { background: color-mix(in srgb, var(--t-accent) 5%, transparent); }
+.wp-band span { position: absolute; top: 3px; right: 6px; font-size: .68rem; font-weight: 700; color: var(--t-accent); opacity: .55; }
+html[data-bands="0"] .wp-band { background: none; }
+html[data-bands="0"] .wp-band span { display: none; }
+.wp-cols { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--wp-hour, 44px) - 1px), color-mix(in srgb, var(--t-line) 55%, transparent) calc(var(--wp-hour, 44px) - 1px), color-mix(in srgb, var(--t-line) 55%, transparent) var(--wp-hour, 44px)); }
+html:not([data-bands="0"]) .wp-cols { background-image: none; }
+.wp-col { position: relative; border-left: 1px solid var(--t-line); }
+.wp-col.is-today { background: color-mix(in srgb, var(--t-accent) 6%, transparent); }
+.wp-ev { position: absolute; overflow: hidden; padding: 2px 5px; border-radius: 6px; background: var(--t-accent); color: var(--t-on-accent, #fff); font-size: .74rem; line-height: 1.25; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.wp-ev b { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-ev small { display: block; opacity: .85; font-size: .68rem; white-space: nowrap; }
+.wp-ev.is-short small { display: none; }
+.wp-now { position: absolute; left: 0; right: 0; height: 2px; background: #d8463b; z-index: 2; }
+.wp-now::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #d8463b; }
+
+/* 폰 세로: 표 대신 날짜별 목록 */
+.wp-agenda { display: none; list-style: none; margin: 0; padding: 0; }
+.wp-ag-day { background: var(--t-surface); border: 1px solid var(--t-line); border-radius: 12px; margin-bottom: .55rem; overflow: hidden; }
+.wp-ag-day.is-today { border-color: var(--t-accent-line); box-shadow: 0 0 0 1px var(--t-accent-line); }
+.wp-ag-head { display: flex; align-items: center; gap: .35rem; width: 100%; padding: .6rem .8rem; font: inherit; font-size: .92rem; text-align: left; background: none; border: 0; color: var(--t-text); cursor: pointer; }
+.wp-ag-head em { font-style: normal; font-size: .72rem; font-weight: 700; color: var(--t-on-accent, #fff); background: var(--t-accent); border-radius: 999px; padding: .05rem .45rem; }
+.wp-ag-go { margin-left: auto; font-size: .78rem; color: var(--t-accent); }
+.wp-ag-day ul { list-style: none; margin: 0; padding: 0 .8rem .6rem; }
+.wp-ag-day ul li { display: grid; grid-template-columns: 3.1em 2.8em 1fr; gap: .4rem; align-items: baseline; padding: .32rem 0; border-top: 1px solid var(--t-line); font-size: .88rem; }
+.wp-ag-t { color: var(--t-text2); font-variant-numeric: tabular-nums; }
+.wp-ag-b { font-size: .7rem; font-weight: 700; color: var(--t-accent); }
+html[data-bands="0"] .wp-ag-b { visibility: hidden; }
+.wp-ag-title { color: var(--t-text); }
+.wp-ag-none { margin: 0; padding: 0 .8rem .6rem; font-size: .82rem; color: var(--t-muted); }
+
+/* 월간 보기 */
+.wp-month { background: var(--t-surface); border: 1px solid var(--t-line); border-radius: 14px; overflow: hidden; }
+.wp-mgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.wp-mh { padding: .45rem 0; text-align: center; font-size: .78rem; color: var(--t-muted); border-bottom: 1px solid var(--t-line); }
+.wp-mc { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 96px; padding: .3rem .3rem .35rem; font: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--t-line); border-left: 1px solid var(--t-line); color: var(--t-text); cursor: pointer; min-width: 0; }
+.wp-mc:nth-child(7n + 8) { border-left: 0; }
+.wp-mc:hover { background: var(--t-accent-soft); }
+.wp-mc.is-out { color: var(--t-muted); background: color-mix(in srgb, var(--t-line) 25%, transparent); }
+.wp-mc-n { font-size: .82rem; font-weight: 700; }
+.wp-mc.is-today .wp-mc-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--t-accent); color: var(--t-on-accent, #fff); }
+.wp-mc-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wp-mc-ev { font-size: .72rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t-text2); }
+.wp-mc-ev i { font-style: normal; color: var(--t-accent); margin-right: 3px; font-variant-numeric: tabular-nums; }
+.wp-mc-ev.is-allday { background: var(--t-accent-soft); color: var(--t-accent); border-radius: 4px; padding: 0 3px; }
+.wp-mc-more { font-size: .7rem; color: var(--t-muted); }
+.wp-mc-dot { display: none; }
+
+@media (max-width: 739px) {
+  .wp-tools { margin-left: 0; }
+  .wp-range { min-width: 0; }
+  .wp-week { display: none; }
+  .wp-agenda { display: block; }
+  .wp-mc { min-height: 54px; align-items: center; }
+  .wp-mc-list { display: none; }
+  .wp-mc-dot { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--t-accent-soft); color: var(--t-accent); font-size: .68rem; font-weight: 700; }
+}

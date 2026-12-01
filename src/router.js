@@ -9,6 +9,7 @@ import { renderPlan } from './pages/plan.js';
 import { renderHelp } from './pages/help.js';
 import { renderProjects } from './pages/projects.js';
 import { renderRecurring } from './pages/recurring.js';
+import { renderWeekPlan } from './pages/weekPlan.js';
 import { renderPending } from './pages/pending.js';
 import { renderRejected } from './pages/rejected.js';
 import { renderExpired } from './pages/expired.js';
@@ -28,7 +29,8 @@ class Router {
       '/help': renderHelp,
       '/goals': renderGoals,
       '/projects': renderProjects,
-      '/recurring': renderRecurring
+      '/recurring': renderRecurring,
+      '/week-plan': renderWeekPlan
     };
     this.isHandlingRoute = false; // 라우팅 진행 중 플래그
     this.lastHash = null; // 마지막 처리한 해시
