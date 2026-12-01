@@ -25,11 +25,11 @@
       ]
     },
     {
-      "source": "/guide/(.*)",
+      "source": "/help/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache"
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
         }
       ]
     },
