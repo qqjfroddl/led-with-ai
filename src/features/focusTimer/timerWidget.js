@@ -199,7 +199,9 @@ export function refreshNow() {
 // ───────────────────────── 상태 전이 ─────────────────────────
 
 function begin(target, minutes) {
-  unlockAudio(); // 사용자 동작(클릭) 안에서 깨워 둬야 끝날 때 소리가 난다
+  // 사용자 동작(클릭) 안에서 깨워 둬야 끝날 때 소리가 난다. 깨어나는 건 비동기라, 깨어난 뒤 끝날 소리를 오디오 시계에 다시 예약한다 —
+  // 그래야 다른 탭·다른 메뉴로 가서 화면 타이머가 늦게 돌아도 제때 울린다(2026-12-02 소장님 「다른 사이트에 있어도 알람이 들리게」).
+  unlockAudio().then((ok) => { if (ok && S?.run?.status === 'running' && !S.cancelBeep?.scheduled) scheduleBeep(); });
   stopBlink();
   stopRing();
   closePop();
@@ -583,9 +585,19 @@ function paintLive() {
   }
 }
 
+/** 틀(AI 대시보드)에 타이머 상태를 알린다 — 도는 동안 대시보드가 화면을 다시 읽어 틀을 새로 열지 않게. 바뀔 때만 보낸다 */
+let lastPosted;
+function postStatus() {
+  const status = S?.run?.status ?? null;
+  if (status === lastPosted || window.parent === window) return;
+  lastPosted = status;
+  try { window.parent.postMessage({ type: 'led-focus-timer', status }, '*'); } catch { /* 틀 밖 */ }
+}
+
 /** 화면 구석 미니 타이머: 진행 중(또는 끝 질문 대기)인데 보이는 위젯이 없을 때만 */
 function paintFloat(force) {
   if (!S) return;
+  postStatus();
   const r = S.run;
   const show = !!r && !hasVisibleHost();
   if (!show) {
