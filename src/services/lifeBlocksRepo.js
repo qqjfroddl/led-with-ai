@@ -160,3 +160,17 @@ export async function linkItem(userId, kind, itemId, blockId) {
     .eq('id', itemId).eq('user_id', userId)
     .then(must(kind === 'project' ? '프로젝트 걸기' : '반복업무 걸기'));
 }
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 이번 달 실천계획 되새김 (supabase/create_plan_reads.sql, 2026-12-02)
+/** 그 달 계획을 되새긴 시각들(ISO). 표가 아직 없으면 null(화면에서 버튼을 숨김) */
+export async function loadPlanReads(userId, monthStart) {
+  const { data, error } = await supabase.from('plan_reads').select('read_at').eq('user_id', userId).eq('month', monthStart).order('read_at');
+  if (error) { if (isNotMigrated(error)) return null; throw error; }
+  return (data || []).map((r) => r.read_at);
+}
+
+/** 되새김 한 번 — 누른 시각은 서버가 넣는다 */
+export async function addPlanRead(userId, monthStart) {
+  const { error } = await supabase.from('plan_reads').insert({ user_id: userId, month: monthStart });
+  if (error) throw error;
+}
