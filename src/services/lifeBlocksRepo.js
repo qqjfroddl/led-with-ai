@@ -162,15 +162,15 @@ export async function linkItem(userId, kind, itemId, blockId) {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 이번 달 실천계획 되새김 (supabase/create_plan_reads.sql, 2026-12-02)
-/** 그 달 계획을 되새긴 시각들(ISO). 표가 아직 없으면 null(화면에서 버튼을 숨김) */
+/** 그 달 블록별 되새김 줄 [{block_id, read_at}]. 표가 아직 없으면 null(화면에서 숨김) */
 export async function loadPlanReads(userId, monthStart) {
-  const { data, error } = await supabase.from('plan_reads').select('read_at').eq('user_id', userId).eq('month', monthStart).order('read_at');
+  const { data, error } = await supabase.from('plan_reads').select('block_id, read_at').eq('user_id', userId).eq('month', monthStart).order('read_at');
   if (error) { if (isNotMigrated(error)) return null; throw error; }
-  return (data || []).map((r) => r.read_at);
+  return data || [];
 }
 
-/** 되새김 한 번 — 누른 시각은 서버가 넣는다 */
-export async function addPlanRead(userId, monthStart) {
-  const { error } = await supabase.from('plan_reads').insert({ user_id: userId, month: monthStart });
+/** 그 블록 되새김 한 번 — 누른 시각은 서버가 넣는다 */
+export async function addPlanRead(userId, monthStart, blockId) {
+  const { error } = await supabase.from('plan_reads').insert({ user_id: userId, month: monthStart, block_id: blockId });
   if (error) throw error;
 }

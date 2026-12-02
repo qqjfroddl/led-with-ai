@@ -18,7 +18,7 @@ import {
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
 import { blockMonthSummary, monthRoutines, monthEndOf, SLOT_LABEL, routineKey, routineLine } from '../utils/blockMonth.js';
-import { countReads, canCountRead, readLine } from '../utils/planReads.js';
+import { readsByBlock, readSummary, summaryLine, canCountRead } from '../utils/planReads.js';
 
 const INTRO_KEY = 'led-v2-intro-seen';
 const DOMAIN_LABEL = Object.fromEntries(DOMAINS.map((d) => [d.key, d.label]));
@@ -44,7 +44,7 @@ export async function renderPlan() {
     editing: null,           // 'block' | 'goal-new' | 'goal-edit' | 'goal-close:done' | 'goal-close:dropped'
     planEdit: null,          // 아래 「이번 달 실천계획」에서 바로 고치는 블록 id
     activity: null,          // 블록별 그 달 실적(blockMonthSummary) · 루틴 후보 · 루틴 연결
-    reads: null,             // 이번 달 실천계획 되새김 시각들(null = 표 없음·못 읽음)
+    reads: null,             // 이번 달 실천계획 블록별 되새김 줄 [{block_id, read_at}] (null = 표 없음·못 읽음)
     unlinkedOpen: false,     // 「블록에 안 걸린 것」 — 들어올 때마다 접힘, 이 화면 안에서는 펼친 상태 유지(2026-12-01 소장님)
     busy: false, notMigrated: false, loadError: null,
   };
@@ -491,29 +491,48 @@ function monthHtml() {
   </section>`;
 }
 
-/** 되새김 — 목표·계획은 자주 읽어야 한다. 읽고 누르면 1번(2026-12-02 소장님) */
+/** 되새김 — 목표·계획은 자주 읽어야 한다. 블록마다 읽고 그 칸의 ✓를 누르면 1번(2026-12-02 소장님: 9블록별로 따로) */
 const isThisMonth = () => S.month === monthStartOf(S.today);
+const tz = () => S.profile?.timezone || 'Asia/Seoul';
+const readMap = () => readsByBlock(S.reads || [], S.today, tz());
+const activeBlockIds = () => (S.data?.blocks || []).filter((b) => b.status === 'active').map((b) => b.id);
+
+/** 위 요약 줄 — 오늘 되새긴 블록 수 · 이번 달 합계 */
 function readHtml() {
   if (S.reads === null) return '';
-  const c = countReads(S.reads, S.today, S.profile?.timezone || 'Asia/Seoul');
   const now = isThisMonth();
+  const sum = readSummary(readMap(), activeBlockIds());
   return `<div class="plan-read" id="plan-read" aria-live="polite">
-      ${now ? `<button type="button" class="plan-read-btn${c.today ? ' is-done' : ''}" data-act="read"><span aria-hidden="true">✓</span> 오늘 되새김</button>` : ''}
-      <span class="plan-read-n"><b>${readLine(c, now)}</b>${now ? '<small>올해 목표와 이번 달 실천계획을 읽고 눌러 주세요</small>' : ''}</span>
+      <span class="plan-read-ico" aria-hidden="true">✓</span>
+      <span class="plan-read-n"><b>${summaryLine(sum, now)}</b>${now ? '<small>블록 하나라도 좋아요. 그 칸의 올해 목표와 실천계획을 읽고 칸 아래 「✓ 되새김」을 눌러 주세요</small>' : ''}</span>
     </div>`;
 }
 
+/** 칸 아래 블록별 되새김 — 이번 달은 버튼, 지난달은 숫자만 */
+function cellReadHtml(b) {
+  if (S.reads === null) return '';
+  const c = readMap().get(b.id) || { month: 0, today: 0 };
+  if (!isThisMonth()) return c.month ? `<span class="plan-mread is-past">되새김 ${c.month}번</span>` : '';
+  const label = c.today ? `오늘 ${c.today}번 · 이번 달 ${c.month}번` : (c.month ? `이번 달 ${c.month}번` : '아직');
+  return `<button type="button" class="plan-mread${c.today ? ' is-done' : ''}" data-act="read" data-block="${b.id}" aria-label="${esc(b.keyword)} 되새김 — ${label}">
+      <span aria-hidden="true">✓</span> 되새김 <small>${label}</small></button>`;
+}
+
 async function onRead(btn) {
-  const c = countReads(S.reads || [], S.today, S.profile?.timezone || 'Asia/Seoul');
-  if (!canCountRead(c.last)) { toast('방금 되새겼어요. 1분 뒤에 다시 셀 수 있어요', 'info'); return; }
+  const blockId = btn.dataset.block;
+  const c = readMap().get(blockId);
+  if (!canCountRead(c?.last)) { toast('방금 되새겼어요. 1분 뒤에 다시 셀 수 있어요', 'info'); return; }
   btn.disabled = true;
   try {
-    await repo.addPlanRead(S.profile.id, S.month);
-    S.reads = [...(S.reads || []), new Date().toISOString()];
-    const n = countReads(S.reads, S.today, S.profile?.timezone || 'Asia/Seoul');
-    const host = document.getElementById('plan-read');
-    if (host) host.outerHTML = readHtml();
-    toast(`되새김 ${n.today === 1 ? '— 오늘 첫 번째' : `— 오늘 ${n.today}번째`}`, 'success');
+    await repo.addPlanRead(S.profile.id, S.month, blockId);
+    S.reads = [...(S.reads || []), { block_id: blockId, read_at: new Date().toISOString() }];
+    const n = readMap().get(blockId);
+    const kw = S.data?.blocks.find((x) => x.id === blockId)?.keyword || '';
+    const top = document.getElementById('plan-read');
+    if (top) top.outerHTML = readHtml();
+    const cellBtn = document.querySelector(`#plan-month [data-act="read"][data-block="${blockId}"]`);
+    if (cellBtn) cellBtn.outerHTML = cellReadHtml({ id: blockId, keyword: kw });
+    toast(`「${kw}」 되새김 — 오늘 ${n.today}번째`, 'success');
   } catch (e) {
     console.error('[plan] 되새김', e);
     toast('저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요', 'error');
@@ -538,11 +557,15 @@ function monthCellHtml(b) {
   const routines = S.activity?.summary.get(b.id)?.routines || [];
   const acts = S.today >= S.month && routines.length
     ? `<span class="plan-mcell-acts">${routines.map((r) => `<span>${esc(r.title)} ${routineLine(r)}</span>`).join('')}</span>` : '';
-  return `<button type="button" role="listitem" class="plan-mcell ${p?.plan_text ? '' : 'is-blank'}" data-domain="${b.domain}" data-act="plan-open" data-id="${b.id}">
-    <b class="plan-mcell-kw">${esc(b.keyword)}</b>${goalLine}
-    <span class="plan-mcell-plan">${p?.plan_text ? esc(p.plan_text) : '이번 달은 쉬어 감 · 눌러서 쓰기'}</span>
-    ${acts}
-  </button>`;
+  // 칸 = 「눌러서 고치기」 버튼 + 아래 「✓ 되새김」 버튼(버튼 안에 버튼을 둘 수 없어 나란히 둔다 — 2026-12-02)
+  return `<div role="listitem" class="plan-mcell ${p?.plan_text ? '' : 'is-blank'}" data-domain="${b.domain}">
+    <button type="button" class="plan-mcell-open" data-act="plan-open" data-id="${b.id}" aria-label="${esc(b.keyword)} 이번 달 실천계획 고치기">
+      <b class="plan-mcell-kw">${esc(b.keyword)}</b>${goalLine}
+      <span class="plan-mcell-plan">${p?.plan_text ? esc(p.plan_text) : '이번 달은 쉬어 감 · 눌러서 쓰기'}</span>
+      ${acts}
+    </button>
+    ${cellReadHtml(b)}
+  </div>`;
 }
 
 function unlinkedHtml() {
