@@ -4,6 +4,29 @@ import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getToday } from '../utils/date.js';
+import { escapeHtml } from '../utils/reflectionMarkdown.js';
+import {
+  RECURRING_VIEW_STORAGE_KEY,
+  splitRecurringByStatus,
+  normalizeRecurringViewMode
+} from '../utils/recurringStatus.js';
+
+// 진행중/완료 탭 · 보기 방식(카드/리스트)
+let activeRecurringTab = 'in_progress';
+let recurringViewMode = readRecurringViewMode();
+let recurringTasksCache = [];
+
+function readRecurringViewMode() {
+  try {
+    return normalizeRecurringViewMode(localStorage.getItem(RECURRING_VIEW_STORAGE_KEY));
+  } catch {
+    return 'card';
+  }
+}
+
+function todayFor(profile) {
+  return getToday(profile?.timezone || 'Asia/Seoul');
+}
 
 // 이벤트 리스너 중복 등록 방지 플래그
 let recurringEventsBound = false;
@@ -40,14 +63,36 @@ export async function renderRecurring() {
       </div>
 
       <div class="d-block" id="recurring-content">
-        <!-- 반복업무 목록 -->
+        <!-- 진행중/완료 탭 + 보기 방식 -->
+        <div class="d-flex ai-center gap-0_5rem mb-1_25rem fwrap-wrap">
+          <div class="d-flex gap-0_5rem fx-1" style="min-width: 240px;">
+            <button id="recurring-tab-in-progress" class="recurring-tab fx-1 p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s" data-tab="in_progress" style="border: 2px solid var(--t-accent); background: var(--t-accent); color: var(--t-on-accent);">
+              <i class="w-16px h-16px mr-0_5rem" data-lucide="loader"></i>
+              진행중 (<span id="recurring-in-progress-count">0</span>)
+            </button>
+            <button id="recurring-tab-completed" class="recurring-tab fx-1 p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s" data-tab="completed" style="border: 2px solid var(--t-line2); background: var(--t-bg2); color: var(--t-muted);">
+              <i class="w-16px h-16px mr-0_5rem" data-lucide="check-circle"></i>
+              완료 (<span id="recurring-completed-count">0</span>)
+            </button>
+          </div>
+          <div class="d-flex fs-0" role="group" aria-label="보기 방식" style="border: 2px solid var(--t-line2); border-radius: 8px; overflow: hidden;">
+            <button class="recurring-view-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 tr-all-0_2s" data-view="card" title="카드로 보기" aria-pressed="true" style="border: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">
+              <i class="w-16px h-16px" data-lucide="layout-grid"></i>카드
+            </button>
+            <button class="recurring-view-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 tr-all-0_2s" data-view="list" title="리스트로 보기" aria-pressed="false" style="border: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">
+              <i class="w-16px h-16px" data-lucide="list"></i>리스트
+            </button>
+          </div>
+        </div>
+
+        <!-- 반복업무 목록 (카드: 그리드 / 리스트: 세로 줄) -->
         <div class="d-grid gtc-repeatauto-fill_minmax280px_1fr gap-1rem mb-1rem" id="recurring-tasks-list"></div>
-        
+
         <!-- 빈 상태 -->
         <div class="ta-center p-3rem-1rem c-muted2 d-none" id="recurring-empty">
           <i class="w-48px h-48px m-0-auto-1rem op-0_5" data-lucide="repeat"></i>
-          <p class="fz-1_1rem mb-0_5rem">등록된 반복업무가 없습니다</p>
-          <p class="fz-0_9rem">새 반복업무를 추가하여 시작하세요</p>
+          <p class="fz-1_1rem mb-0_5rem" id="recurring-empty-title">진행중인 반복업무가 없습니다</p>
+          <p class="fz-0_9rem" id="recurring-empty-desc">새 반복업무를 추가하여 시작하세요</p>
         </div>
       </div>
     </div>
@@ -201,96 +246,208 @@ async function loadRecurringTasks(profile) {
 
     if (error) throw error;
 
-    const tasksList = document.getElementById('recurring-tasks-list');
-    const emptyState = document.getElementById('recurring-empty');
-
-    if (!tasks || tasks.length === 0) {
-      if (tasksList) tasksList.style.display = 'none';
-      if (emptyState) emptyState.style.display = 'block';
-      if (window.lucide?.createIcons) window.lucide.createIcons();
-      return;
-    }
-
-    if (tasksList) tasksList.style.display = 'grid';
-    if (emptyState) emptyState.style.display = 'none';
-
-    // 반복업무 목록 렌더링
-    const tasksHtml = tasks.map(task => renderRecurringTaskCard(task)).join('');
-    if (tasksList) {
-      tasksList.innerHTML = tasksHtml;
-    }
-
-    if (window.lucide?.createIcons) window.lucide.createIcons();
+    recurringTasksCache = tasks || [];
+    renderRecurringTasks(profile);
   } catch (error) {
     console.error('Error loading recurring tasks:', error);
     toast('반복업무를 불러오는 중 오류가 발생했습니다.');
   }
 }
 
-function renderRecurringTaskCard(task) {
+// 캐시된 목록을 현재 탭·보기 방식으로 그린다 (탭·보기 전환은 DB 재조회 없이)
+function renderRecurringTasks(profile) {
+  const tasksList = document.getElementById('recurring-tasks-list');
+  const emptyState = document.getElementById('recurring-empty');
+  if (!tasksList) return;
+
+  const today = todayFor(profile);
+  const { inProgress, completed } = splitRecurringByStatus(recurringTasksCache, today);
+  // 완료 탭은 최근에 끝난 것부터
+  completed.sort((a, b) => (b.end_date || '').localeCompare(a.end_date || ''));
+
+  const inProgressCount = document.getElementById('recurring-in-progress-count');
+  const completedCount = document.getElementById('recurring-completed-count');
+  if (inProgressCount) inProgressCount.textContent = inProgress.length;
+  if (completedCount) completedCount.textContent = completed.length;
+  updateRecurringTabStyles();
+  updateRecurringViewStyles();
+
+  const visible = activeRecurringTab === 'completed' ? completed : inProgress;
+
+  if (visible.length === 0) {
+    tasksList.style.display = 'none';
+    if (emptyState) emptyState.style.display = 'block';
+    const emptyTitle = document.getElementById('recurring-empty-title');
+    const emptyDesc = document.getElementById('recurring-empty-desc');
+    if (activeRecurringTab === 'completed') {
+      if (emptyTitle) emptyTitle.textContent = '완료된 반복업무가 없습니다';
+      if (emptyDesc) emptyDesc.textContent = '더 이상 하지 않는 반복업무에서 「완료」를 누르면 여기로 옮겨집니다';
+    } else {
+      if (emptyTitle) emptyTitle.textContent = '진행중인 반복업무가 없습니다';
+      if (emptyDesc) emptyDesc.textContent = '새 반복업무를 추가하여 시작하세요';
+    }
+    if (window.lucide?.createIcons) window.lucide.createIcons();
+    return;
+  }
+
+  if (emptyState) emptyState.style.display = 'none';
+  const isCompletedTab = activeRecurringTab === 'completed';
+
+  if (recurringViewMode === 'list') {
+    tasksList.style.display = 'flex';
+    tasksList.style.flexDirection = 'column';
+    tasksList.style.gap = '0.5rem';
+    tasksList.innerHTML = visible.map(task => renderRecurringTaskRow(task, isCompletedTab)).join('');
+  } else {
+    tasksList.style.display = 'grid';
+    tasksList.style.flexDirection = '';
+    tasksList.style.gap = '';
+    tasksList.innerHTML = visible.map(task => renderRecurringTaskCard(task, isCompletedTab)).join('');
+  }
+
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+}
+
+function updateRecurringTabStyles() {
+  const tabInProgress = document.getElementById('recurring-tab-in-progress');
+  const tabCompleted = document.getElementById('recurring-tab-completed');
+  const setStyle = (el, active, activeColor) => {
+    if (!el) return;
+    el.style.background = active ? activeColor : 'var(--t-bg2)';
+    el.style.borderColor = active ? activeColor : 'var(--t-line2)';
+    el.style.color = active ? 'var(--t-on-accent)' : 'var(--t-muted)';
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  };
+  setStyle(tabInProgress, activeRecurringTab === 'in_progress', 'var(--t-accent)');
+  setStyle(tabCompleted, activeRecurringTab === 'completed', 'var(--t-success)');
+}
+
+function updateRecurringViewStyles() {
+  document.querySelectorAll('.recurring-view-btn').forEach(btn => {
+    const active = btn.dataset.view === recurringViewMode;
+    btn.style.background = active ? 'var(--t-accent)' : 'var(--t-surface)';
+    btn.style.color = active ? 'var(--t-on-accent)' : 'var(--t-muted)';
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+// 카드·리스트가 함께 쓰는 표시값
+function getRecurringDisplay(task) {
   const categoryLabels = {
     work: 'Work',
     job: 'Job',
     self_dev: 'Growth',
     personal: 'Personal'
   };
-
   const categoryIcons = {
     work: 'briefcase',
     job: 'clipboard-list',
     self_dev: 'book-open',
     personal: 'home'
   };
-
   const categoryColors = {
-    work: { bg: 'var(--t-cat-work-soft)', border: 'var(--t-cat-work-line)', gradient: 'var(--t-cat-work)', shadow: 'rgba(42,38,34, 0.15)' },
-    job: { bg: 'var(--t-cat-job-soft)', border: 'var(--t-cat-job-line)', gradient: 'var(--t-cat-job)', shadow: 'rgba(42,38,34, 0.15)' },
-    self_dev: { bg: 'var(--t-accent2-soft)', border: 'var(--t-accent2-line)', gradient: 'var(--t-accent2)', shadow: 'rgba(42,38,34, 0.15)' },
-    personal: { bg: 'var(--t-cat-personal-soft)', border: 'var(--t-cat-personal-line)', gradient: 'var(--t-cat-personal)', shadow: 'rgba(42,38,34, 0.15)' }
+    work: { bg: 'var(--t-cat-work-soft)', border: 'var(--t-cat-work-line)', gradient: 'var(--t-cat-work)' },
+    job: { bg: 'var(--t-cat-job-soft)', border: 'var(--t-cat-job-line)', gradient: 'var(--t-cat-job)' },
+    self_dev: { bg: 'var(--t-accent2-soft)', border: 'var(--t-accent2-line)', gradient: 'var(--t-accent2)' },
+    personal: { bg: 'var(--t-cat-personal-soft)', border: 'var(--t-cat-personal-line)', gradient: 'var(--t-cat-personal)' }
   };
-
-  const colors = categoryColors[task.category] || categoryColors.work;
-  const icon = categoryIcons[task.category] || 'repeat';
-  
+  const config = task.repeat_config || {};
   const repeatTypeLabels = {
     daily: '매일 (월~일)',
     weekdays: '주중 매일 (월~금)',
     weekends: '매주 주말 (토, 일)',
-    weekly: `매주 ${getDayOfWeekLabel(task.repeat_config.day_of_week)}`,
-    custom_weekly: formatCustomWeeklyLabel(task.repeat_config.days_of_week),
-    monthly: `매월 ${task.repeat_config.day_of_month}일`
+    weekly: `매주 ${getDayOfWeekLabel(config.day_of_week)}`,
+    custom_weekly: formatCustomWeeklyLabel(config.days_of_week),
+    monthly: `매월 ${config.day_of_month}일`
   };
+  return {
+    categoryLabel: categoryLabels[task.category] || task.category,
+    icon: categoryIcons[task.category] || 'repeat',
+    colors: categoryColors[task.category] || categoryColors.work,
+    repeatLabel: repeatTypeLabels[task.repeat_type] || task.repeat_type,
+    dateRange: `${task.start_date} ~ ${task.end_date || addMonthsStr(task.start_date, 3)}`
+  };
+}
 
-  const repeatLabel = repeatTypeLabels[task.repeat_type] || task.repeat_type;
-  
-  // 종료일이 없을 때 3개월 후 날짜 계산
-  let dateRange;
-  if (task.end_date) {
-    dateRange = `${task.start_date} ~ ${task.end_date}`;
-  } else {
-    const start = new Date(task.start_date + 'T00:00:00');
-    const threeMonthsLater = new Date(start);
-    threeMonthsLater.setMonth(threeMonthsLater.getMonth() + 3);
-    const year = threeMonthsLater.getFullYear();
-    const month = String(threeMonthsLater.getMonth() + 1).padStart(2, '0');
-    const day = String(threeMonthsLater.getDate()).padStart(2, '0');
-    const threeMonthsLaterStr = `${year}-${month}-${day}`;
-    dateRange = `${task.start_date} ~ ${threeMonthsLaterStr}`;
-  }
+function addMonthsStr(dateStr, months) {
+  const d = new Date(dateStr + 'T00:00:00');
+  d.setMonth(d.getMonth() + months);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// 리스트 보기의 한 줄
+function renderRecurringTaskRow(task, isCompleted) {
+  const { categoryLabel, icon, colors, repeatLabel, dateRange } = getRecurringDisplay(task);
+  const id = escapeHtml(task.id);
+  const actions = isCompleted
+    ? `<button class="reactivate-recurring-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 fs-0" data-task-id="${id}" title="다시 진행" style="border: 1px solid var(--t-line2); background: var(--t-surface); color: var(--t-text); border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
+         <i class="w-14px h-14px" data-lucide="rotate-ccw"></i>다시 진행
+       </button>`
+    : `<button class="register-recurring-todos-btn d-flex ai-center cur-pointer fs-0" data-task-id="${id}" title="오늘 할일 등록하기" aria-label="오늘 할일 등록하기" style="border: none; background: var(--t-accent); color: var(--t-on-accent); border-radius: 6px; padding: 0.4rem;">
+         <i class="w-16px h-16px" data-lucide="calendar-check"></i>
+       </button>
+       <button class="complete-recurring-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 fs-0" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음" style="border: 1px solid var(--t-success); background: var(--t-surface); color: var(--t-success); border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
+         <i class="w-14px h-14px" data-lucide="check"></i>완료
+       </button>`;
 
   return `
-    <div class="recurring-task-card br-12px p-1rem tr-all-0_2s sh-0-2px-8px-rgba42_38_34_0_08 d-flex fd-column" data-task-id="${task.id}" style="background: ${colors.bg}; border: 2px solid ${colors.border};">
+    <div class="recurring-task-row recurring-edit-target d-flex ai-center gap-0_75rem cur-pointer tr-all-0_2s" data-task-id="${id}" title="눌러서 수정" style="background: var(--t-surface); border: 1px solid ${colors.border}; border-left: 4px solid ${colors.gradient}; border-radius: 10px; padding: 0.6rem 0.75rem;${isCompleted ? ' opacity: 0.8;' : ''}">
+      <div class="w-28px h-28px br-8px d-flex ai-center jc-center fs-0" style="background: ${colors.gradient};">
+        <i class="w-16px h-16px c-white" data-lucide="${icon}"></i>
+      </div>
+      <div class="fx-1 minw-0">
+        <div class="c-text fwt-600 wb-break-word" style="font-size: 0.95rem; line-height: 1.4;${isCompleted ? ' text-decoration: line-through; text-decoration-color: var(--t-muted2);' : ''}">${escapeHtml(task.title)}</div>
+        <div class="d-flex ai-center fwrap-wrap c-muted" style="gap: 0.25rem 0.75rem; font-size: 0.75rem; margin-top: 0.15rem;">
+          <span class="fwt-600" style="color: ${colors.gradient};">${escapeHtml(categoryLabel)}</span>
+          <span class="d-inline-flex ai-center gap-0_25rem"><i class="w-12px h-12px" data-lucide="repeat"></i>${escapeHtml(repeatLabel)}</span>
+          <span class="d-inline-flex ai-center gap-0_25rem"><i class="w-12px h-12px" data-lucide="calendar"></i>${escapeHtml(dateRange)}</span>
+        </div>
+      </div>
+      <div class="d-flex ai-center gap-0_25rem fs-0">
+        ${actions}
+        <button class="delete-recurring-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem fs-0" data-task-id="${id}" title="삭제" aria-label="삭제">
+          <i class="w-16px h-16px" data-lucide="trash-2"></i>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function renderRecurringTaskCard(task, isCompleted = false) {
+  const { categoryLabel, colors, icon, repeatLabel, dateRange } = getRecurringDisplay(task);
+  const id = escapeHtml(task.id);
+
+  // 진행중: 「오늘 할일 등록하기」 + 「완료」 / 완료: 「다시 진행」
+  const footerButtons = isCompleted
+    ? `<button class="reactivate-recurring-btn w-100pct p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s" data-task-id="${id}" style="border: 2px solid var(--t-line2); background: var(--t-surface); color: var(--t-text);">
+          <i class="w-18px h-18px mr-0_5rem" data-lucide="rotate-ccw"></i>
+          다시 진행
+        </button>`
+    : `<div class="d-flex gap-0_5rem">
+          <button class="register-recurring-todos-btn fx-1 p-0_75rem bg-accent c-white bd-none br-8px fwt-600 cur-pointer sh-0-2px-8px-rgba42_38_34_0_15 tr-transform-0_2s_box-shadow-0_2s hover-lift-sm" data-task-id="${id}">
+            <i class="w-18px h-18px mr-0_5rem" data-lucide="calendar-check"></i>
+            오늘 할일 등록하기
+          </button>
+          <button class="complete-recurring-btn p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s fs-0" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음" style="border: 2px solid var(--t-success); background: var(--t-surface); color: var(--t-success);">
+            <i class="w-18px h-18px mr-0_25rem" data-lucide="check"></i>
+            완료
+          </button>
+        </div>`;
+
+  return `
+    <div class="recurring-task-card recurring-edit-target br-12px p-1rem tr-all-0_2s sh-0-2px-8px-rgba42_38_34_0_08 d-flex fd-column cur-pointer" data-task-id="${id}" title="눌러서 수정" style="background: ${colors.bg}; border: 2px solid ${colors.border};${isCompleted ? ' opacity: 0.85;' : ''}">
       <div class="d-flex ai-start gap-0_75rem mb-0_75rem">
         <div class="w-36px h-36px br-10px d-flex ai-center jc-center fs-0" style="background: ${colors.gradient};">
           <i class="w-20px h-20px c-white" data-lucide="${icon}"></i>
         </div>
         <div class="fx-1 minw-0">
-          <h4 class="c-text fz-1rem fwt-600 m-0-0-0_5rem-0 lh-1_4 wb-break-word">${task.title}</h4>
+          <h4 class="c-text fz-1rem fwt-600 m-0-0-0_5rem-0 lh-1_4 wb-break-word"${isCompleted ? ' style="text-decoration: line-through; text-decoration-color: var(--t-muted2);"' : ''}>${escapeHtml(task.title)}</h4>
           <div class="d-flex ai-center gap-0_5rem fwrap-wrap">
-            <span class="fz-0_75rem p-0_125rem-0_5rem c-white br-999px fwt-500" style="background: ${colors.gradient};">${categoryLabels[task.category]}</span>
+            <span class="fz-0_75rem p-0_125rem-0_5rem c-white br-999px fwt-500" style="background: ${colors.gradient};">${escapeHtml(categoryLabel)}</span>
+            ${isCompleted ? '<span class="fz-0_75rem p-0_125rem-0_5rem br-999px fwt-600" style="background: var(--t-success); color: var(--t-on-accent);">완료</span>' : ''}
           </div>
         </div>
-        <button class="delete-recurring-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem fs-0" data-task-id="${task.id}" title="삭제">
+        <button class="delete-recurring-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem fs-0" data-task-id="${id}" title="삭제" aria-label="삭제">
           <i class="w-16px h-16px" data-lucide="trash-2"></i>
         </button>
       </div>
@@ -299,17 +456,14 @@ function renderRecurringTaskCard(task) {
         <div class="mb-0_75rem">
           <div class="fz-0_75rem c-muted mb-0_25rem d-flex ai-center gap-0_25rem">
             <i class="w-12px h-12px" data-lucide="repeat"></i>
-            <span>${repeatLabel}</span>
+            <span>${escapeHtml(repeatLabel)}</span>
           </div>
           <div class="fz-0_75rem c-muted d-flex ai-center gap-0_25rem">
             <i class="w-12px h-12px" data-lucide="calendar"></i>
-            <span>${dateRange}</span>
+            <span>${escapeHtml(dateRange)}</span>
           </div>
         </div>
-        <button class="register-recurring-todos-btn w-100pct p-0_75rem bg-accent c-white bd-none br-8px fwt-600 cur-pointer sh-0-2px-8px-rgba42_38_34_0_15 tr-transform-0_2s_box-shadow-0_2s hover-lift-sm" data-task-id="${task.id}">
-          <i class="w-18px h-18px mr-0_5rem" data-lucide="calendar-check"></i>
-          오늘 할일 등록하기
-        </button>
+        ${footerButtons}
       </div>
     </div>
   `;
@@ -390,13 +544,50 @@ function setupEventHandlers(profile) {
 
   // 이벤트 핸들러 함수 정의
   recurringEventHandler = async (e) => {
+    // 반복업무 화면 밖의 클릭은 무시 (문서 전체에 걸린 위임 핸들러)
+    if (!e.target.closest('#recurring-content')) return;
+
+    // 진행중/완료 탭
+    const tabBtn = e.target.closest('.recurring-tab');
+    if (tabBtn) {
+      activeRecurringTab = tabBtn.dataset.tab === 'completed' ? 'completed' : 'in_progress';
+      renderRecurringTasks(profile);
+      return;
+    }
+
+    // 보기 방식 (카드/리스트) — 이 기기에 기억
+    const viewBtn = e.target.closest('.recurring-view-btn');
+    if (viewBtn) {
+      recurringViewMode = normalizeRecurringViewMode(viewBtn.dataset.view);
+      try { localStorage.setItem(RECURRING_VIEW_STORAGE_KEY, recurringViewMode); } catch { /* 사생활 모드 등 */ }
+      renderRecurringTasks(profile);
+      return;
+    }
+
     // 반복업무 삭제 버튼
     if (e.target.closest('.delete-recurring-btn')) {
       const btn = e.target.closest('.delete-recurring-btn');
       const taskId = btn.dataset.taskId;
-      if (await confirmDialog('이 반복업무를 삭제하시겠습니까? 연결된 할일도 함께 삭제됩니다.', { confirmText: '삭제', danger: true })) {
+      if (await confirmDialog('연결된 할일(지난 기록 포함)도 함께 삭제됩니다. 더 이상 하지 않는 일이라면 「완료」를 누르세요 — 지난 기록이 남습니다.', { title: '이 반복업무를 삭제할까요?', confirmText: '삭제', danger: true })) {
         await deleteRecurringTask(taskId, profile);
       }
+      return;
+    }
+
+    // 완료 — 오늘로 종료, 내일 이후 미완료 할일 정리
+    if (e.target.closest('.complete-recurring-btn')) {
+      const btn = e.target.closest('.complete-recurring-btn');
+      if (await confirmDialog('오늘까지의 기록은 그대로 남고, 내일부터 미리 등록돼 있던 미완료 할일만 정리됩니다. 완료 탭에서 언제든 다시 진행할 수 있습니다.', { title: '이 반복업무를 완료할까요?', confirmText: '완료' })) {
+        await completeRecurringTask(btn.dataset.taskId, profile);
+      }
+      return;
+    }
+
+    // 다시 진행 — 완료 탭에서 진행중으로
+    if (e.target.closest('.reactivate-recurring-btn')) {
+      const btn = e.target.closest('.reactivate-recurring-btn');
+      await reactivateRecurringTask(btn.dataset.taskId, profile);
+      return;
     }
 
     // 오늘 할일 등록 버튼
@@ -407,6 +598,13 @@ function setupEventHandlers(profile) {
       if (!registeringRecurringTasks) {
         await registerRecurringTaskToTodos(taskId, profile);
       }
+      return;
+    }
+
+    // 카드·줄 본문을 누르면 수정
+    const editTarget = e.target.closest('.recurring-edit-target');
+    if (editTarget && window.openRecurringModal) {
+      window.openRecurringModal(editTarget.dataset.taskId, profile);
     }
   };
   
@@ -536,6 +734,9 @@ function setupRecurringModalEvents(profile) {
             .eq('id', currentTaskId);
 
           if (error) throw error;
+
+          // 이미 등록해 둔 할일과 맞춘다 (오늘 이후 미완료만 — 지난 기록·완료한 할일은 건드리지 않음)
+          await syncRecurringTodosAfterEdit(currentTaskId, taskData, profile);
         } else {
           // 추가
           const { error } = await supabase
@@ -632,6 +833,93 @@ async function deleteRecurringTask(taskId, profile) {
   } catch (error) {
     console.error('Error deleting recurring task:', error);
     toast('반복업무 삭제 중 오류가 발생했습니다.');
+  }
+}
+
+// 반복업무 완료: 종료일을 오늘로 넣고, 미리 등록해 둔 내일 이후의 미완료 할일만 정리한다.
+// 지난 기록·오늘 할일·완료한 할일은 남는다 (삭제와 달리 실적이 사라지지 않는다).
+async function completeRecurringTask(taskId, profile) {
+  const today = todayFor(profile);
+  try {
+    const { error } = await supabase
+      .from('recurring_tasks')
+      .update({ end_date: today })
+      .eq('id', taskId);
+    if (error) throw error;
+
+    const { error: todoError } = await supabase
+      .from('todos')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('recurring_task_id', taskId)
+      .eq('is_done', false)
+      .gt('date', today)
+      .is('deleted_at', null);
+    if (todoError) throw todoError;
+
+    toast('반복업무를 완료했습니다. 완료 탭에서 볼 수 있습니다.');
+    await loadRecurringTasks(profile);
+  } catch (error) {
+    console.error('Error completing recurring task:', error);
+    toast('반복업무 완료 처리 중 오류가 발생했습니다.');
+  }
+}
+
+// 다시 진행: 오늘부터 새로 시작한다 (종료일 비움).
+// 시작일을 오늘로 옮기는 이유 — 옛 시작일을 두면 「오늘 할일 등록하기」가 완료 이후 빈 기간까지 지난 할일로 채운다.
+async function reactivateRecurringTask(taskId, profile) {
+  const today = todayFor(profile);
+  try {
+    const { error } = await supabase
+      .from('recurring_tasks')
+      .update({ start_date: today, end_date: null })
+      .eq('id', taskId);
+    if (error) throw error;
+
+    activeRecurringTab = 'in_progress';
+    toast('다시 진행합니다. 「오늘 할일 등록하기」를 누르면 할일이 다시 등록됩니다.');
+    await loadRecurringTasks(profile);
+  } catch (error) {
+    console.error('Error reactivating recurring task:', error);
+    toast('다시 진행 처리 중 오류가 발생했습니다.');
+  }
+}
+
+// 수정 후 이미 등록해 둔 할일 맞추기 — 오늘 이후의 미완료 할일만 대상
+//  · 제목·카테고리 변경 → 반영
+//  · 종료일 단축·반복 주기 변경 → 더 이상 해당하지 않는 내일 이후 할일 정리
+async function syncRecurringTodosAfterEdit(taskId, taskData, profile) {
+  const today = todayFor(profile);
+  try {
+    await supabase
+      .from('todos')
+      .update({ title: taskData.title, category: taskData.category })
+      .eq('recurring_task_id', taskId)
+      .eq('is_done', false)
+      .gte('date', today)
+      .is('deleted_at', null);
+
+    const { data: futureTodos, error } = await supabase
+      .from('todos')
+      .select('id, date')
+      .eq('recurring_task_id', taskId)
+      .eq('is_done', false)
+      .gt('date', today)
+      .is('deleted_at', null);
+    if (error) throw error;
+
+    const staleIds = (futureTodos || [])
+      .filter(todo => !shouldCreateTodoToday(taskData, todo.date))
+      .map(todo => todo.id);
+    if (staleIds.length > 0) {
+      await supabase
+        .from('todos')
+        .update({ deleted_at: new Date().toISOString() })
+        .in('id', staleIds);
+    }
+  } catch (error) {
+    // 반복업무 자체는 저장됐다 — 할일 동기화만 실패
+    console.error('Error syncing recurring todos:', error);
+    toast('반복업무는 저장됐지만 등록된 할일을 맞추는 중 오류가 발생했습니다.');
   }
 }
 
