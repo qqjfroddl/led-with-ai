@@ -8,7 +8,10 @@ import { mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 const ROOT = new URL('../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const REF = process.argv[2] || process.env.GOLDEN_REF || 'fff65d8';
 const TMP = `${ROOT}/src/components/__golden`; // 옛 파일의 '../utils' 상대 경로를 살리려고 src 안에 잠깐 둔다 (.gitignore)
-const EDGE = process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+// 기기별 기본 브라우저 경로 (윈도우 Edge / 맥 Edge). EDGE 환경변수로 덮어쓸 수 있다
+const EDGE = process.env.EDGE || (process.platform === 'darwin'
+  ? '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+  : 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe');
 const PORT = 8766;
 
 mkdirSync(TMP, { recursive: true });
@@ -18,7 +21,7 @@ for (const k of ['Week', 'Month', 'Year']) {
 }
 copyFileSync(`${ROOT}/scripts/test/selector-golden/run.html`, `${TMP}/run.html`);
 
-const server = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
+const server = spawn(process.platform === 'win32' ? 'python' : 'python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
 let code = 1;
 try {
   await new Promise((r) => setTimeout(r, 1500));
