@@ -1,3 +1,4 @@
+import { groupByCategory } from '../utils/collectionFormat.js';
 import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
@@ -74,8 +75,8 @@ export async function renderProjects() {
           </div>
         </div>
 
-        <!-- 프로젝트 목록 (카드: lc-grid / 리스트: lc-list) -->
-        <div class="lc-grid" id="projects-grid"></div>
+        <!-- 프로젝트 목록 (카드: lc-board / 리스트: lc-stack, 영역별 묶음) -->
+        <div class="lc-board" id="projects-grid" style="--lc-col: 280px;"></div>
 
         <!-- 빈 상태 -->
         <div class="lc-empty d-none" id="projects-empty">
@@ -229,9 +230,10 @@ async function loadProjects(profile) {
 
     // 카드 그리드 / 리스트 렌더링
     if (projectsGrid) {
-      projectsGrid.className = projectViewMode === 'list' ? 'lc-list' : 'lc-grid';
-      projectsGrid.innerHTML = projectsToShow
-        .map(project => projectViewMode === 'list' ? renderProjectRow(project) : renderProjectCardCompact(project))
+      // 영역별로 묶어 그린다 (반복업무·오늘 화면과 같은 문법)
+      projectsGrid.className = `${projectViewMode === 'list' ? 'lc-stack' : 'lc-board'}`;
+      projectsGrid.innerHTML = groupByCategory(projectsToShow, PROJECT_CATEGORY_ORDER)
+        .map(renderProjectGroup)
         .join('');
     }
 
@@ -256,62 +258,49 @@ async function loadProjects(profile) {
   }
 }
 
-// 카드·리스트가 함께 쓰는 표시값
+// 영역 이름·아이콘·색 (카드·리스트·상세가 함께 쓴다)
+const PROJECT_CATEGORY_ORDER = ['work_finance', 'self_dev', 'relationship'];
 const PROJECT_CATEGORY = {
   self_dev: { label: '자기계발', icon: 'book-open', color: 'var(--t-cat-growth)' },
   relationship: { label: '가족/관계', icon: 'heart', color: 'var(--t-cat-personal)' },
   work_finance: { label: '업무/재정', icon: 'briefcase', color: 'var(--t-cat-work)' }
 };
 
-function getProjectDisplay(project) {
-  const cat = PROJECT_CATEGORY[project.category] || { label: project.category || '기타', icon: 'folder', color: 'var(--t-muted)' };
-  const progress = project.totalCount > 0 ? Math.round((project.completedCount / project.totalCount) * 100) : 0;
-  return { ...cat, progress, isExpanded: expandedProjectId === project.id };
+function getProjectCategory(key) {
+  return PROJECT_CATEGORY[key] || { label: key || '기타', icon: 'folder', color: 'var(--t-muted)' };
 }
 
-function renderProjectProgress(project, progress) {
+// 영역 묶음 하나
+function renderProjectGroup(group) {
+  const cat = getProjectCategory(group.key);
   return `
-    <div class="lc-progress" aria-label="진행률 ${progress}%">
-      <div class="lc-progress-track"><div class="lc-progress-fill" style="width: ${progress}%;"></div></div>
-      <span class="lc-progress-num">${project.completedCount}/${project.totalCount} · ${progress}%</span>
-    </div>`;
-}
-
-// 카드 그리드용 컴팩트 카드 렌더링
-function renderProjectCardCompact(project) {
-  const { label, icon, color, progress, isExpanded } = getProjectDisplay(project);
-  const id = escapeHtml(project.id);
-  return `
-    <div class="project-card-compact lc-card${isExpanded ? ' is-selected expanded' : ''}${project.isCompleted ? ' is-done' : ''}" data-project-id="${id}" aria-expanded="${isExpanded}" style="--lc-color: ${color};">
-      <div class="lc-head">
-        <div class="fx-1 minw-0">
-          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(label)}</span>
-          <h4 class="lc-title">${escapeHtml(project.name)}</h4>
-        </div>
-        ${project.isCompleted ? '<span class="lc-badge">완료</span>' : ''}
-        <i class="w-18px h-18px c-muted2 fs-0" data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}"></i>
-      </div>
-      ${renderProjectProgress(project, progress)}
-    </div>
+    <section class="lc-group" style="--lc-color: ${cat.color};" aria-label="${escapeHtml(cat.label)}">
+      <h3 class="lc-group-head"><i data-lucide="${cat.icon}"></i>${escapeHtml(cat.label)}<span class="lc-group-count">${group.items.length}</span></h3>
+      ${group.items.map(renderProjectItem).join('')}
+    </section>
   `;
 }
 
-// 리스트 보기의 한 줄
-function renderProjectRow(project) {
-  const { label, icon, color, progress, isExpanded } = getProjectDisplay(project);
+// 프로젝트 하나 — 카드·리스트 보기가 같은 마크업, 배치만 CSS로 바꾼다
+function renderProjectItem(project) {
+  const progress = project.totalCount > 0 ? Math.round((project.completedCount / project.totalCount) * 100) : 0;
+  const isExpanded = expandedProjectId === project.id;
   const id = escapeHtml(project.id);
+  const taskNote = project.totalCount === 0
+    ? '할일 없음'
+    : `할일 ${project.totalCount}개 중 ${project.completedCount}개 완료`;
   return `
-    <div class="project-card-compact lc-row${isExpanded ? ' is-selected expanded' : ''}${project.isCompleted ? ' is-done' : ''}" data-project-id="${id}" aria-expanded="${isExpanded}" style="--lc-color: ${color};">
-      <div class="lc-row-main">
-        <div class="lc-title">${escapeHtml(project.name)}</div>
-        <div class="lc-row-meta">
-          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(label)}</span>
-          ${project.isCompleted ? '<span class="lc-badge">완료</span>' : ''}
+    <div class="project-card-compact lc-item${isExpanded ? ' is-selected expanded' : ''}${project.isCompleted ? ' is-done' : ''}" data-project-id="${id}" aria-expanded="${isExpanded}" title="눌러서 할일 보기">
+      <div class="lc-item-top">
+        <div class="lc-item-main">
+          <h4 class="lc-title">${escapeHtml(project.name)}</h4>
+          <div class="lc-meta"><span>${taskNote}</span></div>
         </div>
+        <i class="lc-chev" data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}"></i>
       </div>
-      <div class="lc-row-side">
-        ${renderProjectProgress(project, progress)}
-        <i class="w-18px h-18px c-muted2 fs-0" data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}"></i>
+      <div class="lc-progress" aria-label="진행률 ${progress}%">
+        <div class="lc-progress-track"><div class="lc-progress-fill" style="width: ${progress}%;"></div></div>
+        <span class="lc-progress-num">${progress}%</span>
       </div>
     </div>
   `;
@@ -339,27 +328,17 @@ async function renderProjectDetail(project, profile) {
     return;
   }
 
-  const categoryColors = {
-    self_dev: { bg: 'var(--t-accent2-soft)', border: 'var(--t-accent2-line)', gradient: 'var(--t-accent2)' },
-    relationship: { bg: 'var(--t-cat-personal-soft)', border: 'var(--t-cat-personal-line)', gradient: 'var(--t-cat-personal)' },
-    work_finance: { bg: 'var(--t-cat-work-soft)', border: 'var(--t-cat-work-line)', gradient: 'var(--t-cat-work)' }
-  };
-
-  const colors = categoryColors[project.category] || categoryColors.self_dev;
+  const cat = getProjectCategory(project.category);
   const tasksList = tasks || [];
 
   projectDetail.innerHTML = `
-    <div class="lc-detail${project.isCompleted ? ' is-done' : ''}" style="--lc-color: ${colors.gradient};">
-      <div class="d-flex jc-space-between ai-center mb-1rem pb-0_75rem" style="border-bottom: 1px solid var(--t-line);">
-        <h3 class="c-text fz-1_1rem fwt-700 m-0 wb-break-word ow-break-word lh-1_4">
-          <i class="w-18px h-18px mr-0_5rem va--3px" data-lucide="list-checks"></i>
-          ${project.name} 할일 목록
-        </h3>
-        <div class="d-flex gap-0_5rem">
+    <div class="lc-detail${project.isCompleted ? ' is-done' : ''}" style="--lc-color: ${cat.color};">
+      <div class="lc-detail-head">
+        <h3 class="lc-detail-title">${escapeHtml(project.name)} <span class="lc-detail-sub">할일</span></h3>
+        <div class="lc-actions">
           ${project.isCompleted ? `
-            <button class="reopen-project-btn p-0_375rem-0_75rem bg-success c-white bd-none br-6px fz-0_8rem fwt-600 cur-pointer" data-project-id="${project.id}">
-              <i class="w-14px h-14px mr-0_25rem" data-lucide="rotate-ccw"></i>
-              다시 진행
+            <button class="reopen-project-btn lc-act is-main" data-project-id="${project.id}">
+              <i data-lucide="rotate-ccw"></i>다시 진행
             </button>
           ` : ''}
           <button class="edit-project-btn lc-icon-btn" title="프로젝트 수정" aria-label="프로젝트 수정" data-project-id="${project.id}">
@@ -389,9 +368,8 @@ async function renderProjectDetail(project, profile) {
           </button>
         </div>
 
-        <button class="register-todos-btn lc-btn is-main w-100pct" data-project-id="${project.id}">
-          <i class="w-18px h-18px mr-0_5rem" data-lucide="calendar-check"></i>
-          오늘 할일 등록하기
+        <button class="register-todos-btn lc-act is-main" data-project-id="${project.id}">
+          <i data-lucide="calendar-check"></i>오늘 할일로 등록하기
         </button>
       ` : ''}
     </div>
@@ -466,13 +444,13 @@ function renderProjectTask(task, projectCategory) {
 
   let dateLabel = '';
   if (task.start_date && task.end_date) {
-    dateLabel = `📅 ${task.start_date} ~ ${task.end_date}`;
+    dateLabel = `${task.start_date} ~ ${task.end_date}`;
   } else if (task.end_date) {
-    dateLabel = `📅 ~${task.end_date}`; // 마감일만 — 시작일이 없다는 뜻을 물결로 드러낸다
+    dateLabel = `~${task.end_date}`; // 마감일만 — 시작일이 없다는 뜻을 물결로 드러낸다
   } else if (task.start_date) {
-    dateLabel = `📅 ${task.start_date}`;
+    dateLabel = `${task.start_date}`;
   } else if (task.due_date) {
-    dateLabel = `📅 ${task.due_date} (구)`;
+    dateLabel = `${task.due_date} (구)`;
   }
 
   // 지난 마감은 색으로 가른다 — 숫자만으로는 지났다는 사실이 눈에 안 들어온다
@@ -488,7 +466,7 @@ function renderProjectTask(task, projectCategory) {
     : '';
 
   return `
-    <div class="project-task-item bg-surface br-8px p-0_75rem mb-0_5rem sh-0-2px-4px-rgba42_38_34_0_05" data-task-id="${task.id}">
+    <div class="project-task-item lc-task" data-task-id="${task.id}">
       <!-- 첫 번째 줄: 체크박스 + 제목 + 날짜(PC용) + 버튼들 -->
       <div class="project-task-row d-flex ai-center gap-0_75rem minw-0">
         <input type="checkbox" ${task.is_done ? 'checked' : ''} class="project-task-checkbox w-20px h-20px cur-pointer fs-0" data-task-id="${task.id}"  ${isEditing ? 'disabled' : ''}>

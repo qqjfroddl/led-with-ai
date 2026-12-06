@@ -42,123 +42,119 @@
 .lc-seg button[aria-pressed="true"] { background: var(--t-accent-soft); color: var(--t-accent); font-weight: 700; }
 .lc-seg svg { width: 15px; height: 15px; }
 
-/* ── 목록 컨테이너 ── */
-.lc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
-.lc-list {
-  display: flex; flex-direction: column;
-  background: var(--t-surface); border: 1px solid var(--t-line); border-radius: var(--t-radius-lg, 14px); overflow: hidden;
+/* ── 목록 컨테이너 ──
+   2026-12-06 2차: 「상자 안의 상자」를 걷었다. 오늘 화면 할일과 같은 문법 —
+   영역별 묶음(왼쪽 3px 영역색 띠 + 영역색 소제목) 안에 항목을 줄로 늘어놓고, 상자·테두리는 쓰지 않는다.
+   카드 보기 = 영역 묶음을 기둥처럼 옆으로 / 리스트 보기 = 위아래로 길게 */
+/* 기둥 폭은 고정 칸(auto-fill) — 묶음이 하나뿐이어도 화면 끝까지 늘어나지 않는다. 프로젝트는 영역이 3개라 --lc-col을 넓게 준다 */
+.lc-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--lc-col, 240px), 1fr)); gap: 1.5rem 2rem; align-items: start; }
+.lc-stack { display: flex; flex-direction: column; gap: 1.5rem; }
+
+/* ── 영역 묶음 ── */
+.lc-group { --lc-color: var(--t-line2); min-width: 0; border-left: 3px solid var(--lc-color); padding: .15rem 0 .15rem .9rem; }
+.lc-group-head { display: flex; align-items: center; gap: .4rem; margin: 0 0 .25rem; font-size: .95rem; font-weight: 700; color: var(--lc-color); }
+.lc-group-head svg { width: 18px; height: 18px; flex-shrink: 0; }
+.lc-group-count { font-size: .85rem; font-weight: 500; color: var(--t-muted2); font-variant-numeric: tabular-nums; }
+
+/* ── 항목 한 개 ── */
+.lc-item {
+  position: relative; display: flex; flex-direction: column; gap: .4rem; cursor: pointer;
+  margin: 0 -.5rem; padding: .7rem .5rem; border-radius: 10px; transition: background-color .15s;
 }
-
-/* ── 카드 ── */
-.lc-card {
-  position: relative; display: flex; flex-direction: column; gap: .65rem; cursor: pointer;
-  background: var(--t-surface); border: 1px solid var(--t-line); border-radius: var(--t-radius-lg, 14px);
-  padding: .9rem 1rem .9rem 1.15rem; box-shadow: var(--t-shadow-sm); transition: border-color .15s, box-shadow .15s;
-  overflow: hidden;
+.lc-item + .lc-item::before { /* 항목 사이 가는 선 */
+  content: ''; position: absolute; left: .5rem; right: .5rem; top: 0; border-top: 1px solid var(--t-line);
 }
-.lc-card::before { /* 왼쪽 영역색 막대 */
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--lc-color, var(--t-line2));
-}
-.lc-card:hover { border-color: var(--t-line2); box-shadow: var(--t-shadow); }
-.lc-card.is-selected { border-color: var(--t-accent-line); box-shadow: 0 0 0 1px var(--t-accent-line), var(--t-shadow); }
-.lc-card.is-done::before { background: var(--t-line2); }
+.lc-item:hover { background: var(--t-bg); }
+.lc-item:hover::before, .lc-item:hover + .lc-item::before,
+.lc-item.is-selected::before, .lc-item.is-selected + .lc-item::before { border-top-color: transparent; }
+.lc-item.is-selected { background: var(--t-accent-soft); }
+.lc-item:focus-visible { outline: 2px solid var(--t-accent-line); outline-offset: 1px; }
 
-.lc-head { display: flex; align-items: flex-start; gap: .5rem; }
-.lc-title {
-  flex: 1; min-width: 0; margin: 0; font-size: 1rem; font-weight: 700; line-height: 1.4; color: var(--t-text);
-  overflow-wrap: anywhere;
-}
-.is-done .lc-title { color: var(--t-muted); text-decoration: line-through; text-decoration-color: var(--t-muted2); }
+.lc-item-top { display: flex; align-items: flex-start; gap: .5rem; }
+.lc-item-main { flex: 1; min-width: 0; }
+.lc-title { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.45; color: var(--t-text); overflow-wrap: anywhere; }
+.is-done .lc-title { color: var(--t-muted); }
+.lc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .45rem; margin-top: .15rem; font-size: .875rem; line-height: 1.5; color: var(--t-muted); }
+.lc-meta > * + *::before { content: '·'; margin-right: .45rem; color: var(--t-muted2); }
+.lc-chev { width: 18px; height: 18px; margin-top: .15rem; color: var(--t-muted2); flex-shrink: 0; }
 
-.lc-area { display: inline-flex; align-items: center; gap: .3rem; font-size: .78rem; font-weight: 600; color: var(--lc-color, var(--t-muted)); }
-.lc-area svg { width: 13px; height: 13px; }
-.is-done .lc-area { color: var(--t-muted); }
-
-.lc-meta { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: var(--t-muted); }
-.lc-meta-item { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
-.lc-meta-item svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--t-muted2); }
-
-.lc-badge {
-  font-size: .72rem; font-weight: 600; padding: .1rem .45rem; border-radius: 999px; white-space: nowrap;
-  background: var(--t-success-soft); color: var(--t-success); border: 1px solid var(--t-success-line);
-}
-
-/* 진행률 (프로젝트) */
-.lc-progress { display: flex; align-items: center; gap: .6rem; font-size: .78rem; color: var(--t-muted); }
+/* 진행률 (프로젝트) — 막대는 영역색, 숫자는 막대 오른쪽 */
+.lc-progress { display: flex; align-items: center; gap: .6rem; font-size: .85rem; color: var(--t-muted); }
 .lc-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--t-bg2); overflow: hidden; }
 .lc-progress-fill { height: 100%; border-radius: 999px; background: var(--lc-color, var(--t-accent)); transition: width .3s; }
 .is-done .lc-progress-fill { background: var(--t-success); }
-.lc-progress-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-progress-num { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 2.6em; text-align: right; }
 
-.lc-foot { display: flex; gap: .4rem; margin-top: auto; padding-top: .65rem; border-top: 1px solid var(--t-line); }
+/* ── 항목 안 버튼: 테두리 없는 글자 버튼. 색은 「할일 등록」 하나만 포인트색 ── */
+.lc-actions { display: flex; align-items: center; gap: .15rem; margin-left: -.5rem; }
+.lc-act {
+  font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: .3rem; min-height: 32px; padding: .25rem .5rem;
+  border: 0; border-radius: 8px; background: transparent; color: var(--t-muted);
+  transition: background-color .15s, color .15s;
+}
+.lc-act svg { width: 16px; height: 16px; flex-shrink: 0; }
+.lc-act:hover { color: var(--t-text); background: var(--t-bg2); }
+.lc-act.is-main { color: var(--t-accent); }
+.lc-act.is-main:hover { background: var(--t-accent-soft); }
+.lc-act.is-ok:hover { color: var(--t-success); background: var(--t-success-soft); }
+.lc-act.is-icon { width: 32px; padding: 0; justify-content: center; color: var(--t-muted2); }
+.lc-act.is-danger { margin-left: auto; }
+.lc-act.is-danger:hover { color: var(--t-danger); background: var(--t-danger-soft); }
+.lc-act:focus-visible, .lc-tab:focus-visible, .lc-seg button:focus-visible { outline: 2px solid var(--t-accent-line); outline-offset: 2px; }
 
-/* ── 버튼 ── */
-.lc-btn {
-  font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; white-space: nowrap;
-  display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
-  padding: .4rem .7rem; min-height: 34px; border-radius: var(--t-radius-btn, 10px);
-  background: var(--t-surface); color: var(--t-text2); border: 1px solid var(--t-line2);
-  transition: background-color .15s, color .15s, border-color .15s;
-}
-.lc-btn:hover { background: var(--t-bg2); color: var(--t-text); }
-.lc-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
-.lc-btn.is-main { flex: 1; background: var(--t-accent-soft); color: var(--t-accent); border-color: var(--t-accent-line); }
-.lc-btn.is-main:hover { filter: brightness(.97); }
-.lc-btn.is-ok:hover { color: var(--t-success); border-color: var(--t-success-line); background: var(--t-success-soft); }
-.lc-btn:focus-visible, .lc-icon-btn:focus-visible, .lc-tab:focus-visible, .lc-seg button:focus-visible {
-  outline: 2px solid var(--t-accent-line); outline-offset: 2px;
-}
-
-.lc-icon-btn {
-  font: inherit; cursor: pointer; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--t-muted2);
-  transition: color .15s, background-color .15s;
-}
-.lc-icon-btn svg { width: 16px; height: 16px; }
-.lc-icon-btn:hover { color: var(--t-text); background: var(--t-bg2); }
-.lc-icon-btn.is-danger:hover { color: var(--t-danger); background: var(--t-danger-soft); }
-
-/* ── 리스트 한 줄 ── */
-.lc-row {
-  position: relative; display: flex; align-items: center; gap: .75rem; cursor: pointer;
-  padding: .7rem .75rem .7rem 1.1rem; transition: background-color .15s;
-}
-.lc-row + .lc-row { border-top: 1px solid var(--t-line); }
-.lc-row::before { content: ''; position: absolute; left: 0; top: .6rem; bottom: .6rem; width: 3px; border-radius: 0 3px 3px 0; background: var(--lc-color, var(--t-line2)); }
-.lc-row.is-done::before { background: var(--t-line2); }
-.lc-row:hover { background: var(--t-bg); }
-.lc-row.is-selected { background: var(--t-accent-soft); }
-.lc-row-main { flex: 1; min-width: 0; }
-.lc-row .lc-title { font-size: .95rem; }
-.lc-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .8rem; margin-top: .1rem; font-size: .78rem; color: var(--t-muted); }
-.lc-row-meta .lc-meta-item svg { width: 12px; height: 12px; }
-.lc-row-side { display: flex; align-items: center; gap: .3rem; flex-shrink: 0; }
-.lc-row .lc-progress { width: 140px; }
+/* ── 리스트 보기: 항목을 한 줄로 (내용 왼쪽, 진행률·버튼 오른쪽) ── */
+.lc-stack .lc-item { flex-direction: row; align-items: center; gap: 1rem; }
+/* 윗줄 묶음을 풀어 「내용 | 진행률 | 펼침 화살표」 순서로 한 줄에 놓는다 */
+.lc-stack .lc-item-top { display: contents; }
+.lc-stack .lc-item-main { order: 1; }
+.lc-stack .lc-progress { order: 2; }
+.lc-stack .lc-actions { order: 2; }
+.lc-stack .lc-chev { order: 3; margin-top: 0; }
+.lc-stack .lc-progress { width: 180px; flex-shrink: 0; }
+.lc-stack .lc-actions { margin-left: 0; flex-shrink: 0; }
+.lc-stack .lc-act.is-danger { margin-left: .15rem; }
 
 /* ── 빈 상태 ── */
 .lc-empty { text-align: center; padding: 2.5rem 1rem; color: var(--t-muted); }
 .lc-empty svg { width: 40px; height: 40px; color: var(--t-muted2); margin: 0 auto .75rem; display: block; opacity: .7; }
 .lc-empty-title { font-size: 1rem; font-weight: 700; color: var(--t-text2); margin: 0 0 .3rem; }
-.lc-empty-desc { font-size: .88rem; margin: 0; }
+.lc-empty-desc { font-size: .9rem; margin: 0; }
 
-/* ── 폰 ── */
+/* ── 폰: 리스트 보기도 카드처럼 위아래로 (버튼이 제목을 밀어내지 않게) ── */
 @media (max-width: 640px) {
   .lc-bar { align-items: center; }
-  .lc-tab { font-size: .9rem; }
+  .lc-tab { font-size: .95rem; }
   .lc-seg .lc-seg-label { display: none; } /* 폰에서는 아이콘만 */
   .lc-seg button { padding: .4rem .55rem; }
-  .lc-row { align-items: flex-start; }
-  .lc-row .lc-btn .lc-btn-label { display: none; } /* 줄 보기 버튼은 아이콘만 */
-  .lc-row .lc-btn { padding: .4rem; min-width: 34px; }
-  .lc-row .lc-progress { width: auto; }
-  .lc-row .lc-progress-track { display: none; } /* 폰 줄 보기는 숫자만 */
+  .lc-board { grid-template-columns: 1fr; gap: 1.25rem; }
+  .lc-stack .lc-item { flex-direction: column; align-items: stretch; gap: .4rem; }
+  .lc-stack .lc-item-top { display: flex; }
+  .lc-stack .lc-chev { margin-top: .15rem; }
+  .lc-stack .lc-progress { width: auto; }
+  .lc-stack .lc-actions { margin-left: -.5rem; }
+  .lc-stack .lc-act.is-danger { margin-left: auto; }
 }
 
-/* ── 펼친 상세 (프로젝트 할일) ── */
-.lc-detail {
-  position: relative; overflow: hidden;
-  background: var(--t-surface); border: 1px solid var(--t-line); border-radius: var(--t-radius-lg, 14px);
-  padding: 1.1rem 1.15rem 1.1rem 1.35rem; box-shadow: var(--t-shadow-sm);
+/* ── 펼친 상세 (프로젝트 할일) ──
+   목록 아래 옅은 바탕 한 장. 테두리·그림자·색 막대 없이, 할일은 가는 선으로만 나눈다 */
+.lc-detail { background: var(--t-bg); border-radius: var(--t-radius-lg, 14px); padding: 1rem 1.15rem 1.1rem; }
+.lc-detail-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .5rem; }
+.lc-detail-title { margin: 0; min-width: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.4; color: var(--t-text); overflow-wrap: anywhere; }
+.lc-detail-sub { font-weight: 500; color: var(--t-muted); }
+.lc-detail .lc-actions { margin-left: 0; }
+.lc-detail .register-todos-btn { margin-left: -.5rem; }
+
+.lc-task { padding: .55rem 0; }
+.lc-task + .lc-task { border-top: 1px solid var(--t-line); }
+.lc-task .project-task-title { font-size: 1rem; }
+
+.lc-icon-btn {
+  font: inherit; cursor: pointer; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; color: var(--t-muted2);
+  transition: color .15s, background-color .15s;
 }
-.lc-detail::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--lc-color, var(--t-line2)); }
-.lc-detail.is-done::before { background: var(--t-success); }
+.lc-icon-btn svg { width: 16px; height: 16px; }
+.lc-icon-btn:hover { color: var(--t-text); background: var(--t-bg2); }
+.lc-icon-btn.is-danger:hover { color: var(--t-danger); background: var(--t-danger-soft); }
+.lc-icon-btn:focus-visible { outline: 2px solid var(--t-accent-line); outline-offset: 2px; }

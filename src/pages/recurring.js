@@ -1,3 +1,4 @@
+import { recurringPeriodLabel, groupByCategory } from '../utils/collectionFormat.js';
 import { filterAreaSelect } from '../shell/todoAreasStore.js';
 import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
@@ -83,8 +84,8 @@ export async function renderRecurring() {
           </div>
         </div>
 
-        <!-- 반복업무 목록 (카드: lc-grid / 리스트: lc-list) -->
-        <div class="lc-grid" id="recurring-tasks-list"></div>
+        <!-- 반복업무 목록 (카드: lc-board / 리스트: lc-stack, 영역별 묶음) -->
+        <div class="lc-board" id="recurring-tasks-list"></div>
 
         <!-- 빈 상태 -->
         <div class="lc-empty d-none" id="recurring-empty">
@@ -292,9 +293,10 @@ function renderRecurringTasks(profile) {
   const isCompletedTab = activeRecurringTab === 'completed';
 
   tasksList.style.display = '';
-  tasksList.className = recurringViewMode === 'list' ? 'lc-list' : 'lc-grid';
-  tasksList.innerHTML = visible
-    .map(task => recurringViewMode === 'list' ? renderRecurringTaskRow(task, isCompletedTab) : renderRecurringTaskCard(task, isCompletedTab))
+  // 영역별로 묶어 그린다 — 오늘 화면 할일과 같은 순서·같은 색
+  tasksList.className = `${recurringViewMode === 'list' ? 'lc-stack' : 'lc-board'}`;
+  tasksList.innerHTML = groupByCategory(visible, RECURRING_CATEGORY_ORDER)
+    .map(group => renderRecurringGroup(group, isCompletedTab, today))
     .join('');
 
   if (window.lucide?.createIcons) window.lucide.createIcons();
@@ -312,119 +314,72 @@ function updateRecurringViewStyles() {
   });
 }
 
-// 카드·리스트가 함께 쓰는 표시값
-function getRecurringDisplay(task) {
-  const categoryLabels = {
-    work: 'Work',
-    job: 'Job',
-    self_dev: 'Growth',
-    personal: 'Personal'
-  };
-  const categoryIcons = {
-    work: 'briefcase',
-    job: 'clipboard-list',
-    self_dev: 'book-open',
-    personal: 'home'
-  };
-  // 오늘 화면의 영역 색과 같은 토큰
-  const categoryColors = {
-    work: 'var(--t-cat-work)',
-    job: 'var(--t-cat-job)',
-    self_dev: 'var(--t-cat-growth)',
-    personal: 'var(--t-cat-personal)'
-  };
+// 영역 순서·이름·아이콘·색 — 오늘 화면 할일 영역과 같다
+const RECURRING_CATEGORY_ORDER = ['work', 'job', 'self_dev', 'personal'];
+const RECURRING_CATEGORY = {
+  work: { label: 'Work', icon: 'briefcase', color: 'var(--t-cat-work)' },
+  job: { label: 'Job', icon: 'clipboard-list', color: 'var(--t-cat-job)' },
+  self_dev: { label: 'Growth', icon: 'book-open', color: 'var(--t-cat-growth)' },
+  personal: { label: 'Personal', icon: 'home', color: 'var(--t-cat-personal)' }
+};
+
+// 반복 주기를 짧은 말로
+function getRepeatLabel(task) {
   const config = task.repeat_config || {};
-  const repeatTypeLabels = {
-    daily: '매일 (월~일)',
-    weekdays: '주중 매일 (월~금)',
-    weekends: '매주 주말 (토, 일)',
+  const labels = {
+    daily: '매일',
+    weekdays: '주중 매일',
+    weekends: '주말마다',
     weekly: `매주 ${getDayOfWeekLabel(config.day_of_week)}`,
     custom_weekly: formatCustomWeeklyLabel(config.days_of_week),
     monthly: `매월 ${config.day_of_month}일`
   };
-  return {
-    categoryLabel: categoryLabels[task.category] || task.category,
-    icon: categoryIcons[task.category] || 'repeat',
-    color: categoryColors[task.category] || 'var(--t-muted)',
-    repeatLabel: repeatTypeLabels[task.repeat_type] || task.repeat_type,
-    dateRange: `${task.start_date} ~ ${task.end_date || addMonthsStr(task.start_date, 3)}`
-  };
+  return labels[task.repeat_type] || task.repeat_type;
 }
 
-function addMonthsStr(dateStr, months) {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setMonth(d.getMonth() + months);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// 리스트 보기의 한 줄
-function renderRecurringTaskRow(task, isCompleted) {
-  const { categoryLabel, icon, color, repeatLabel, dateRange } = getRecurringDisplay(task);
-  const id = escapeHtml(task.id);
-  const actions = isCompleted
-    ? `<button class="reactivate-recurring-btn lc-btn" data-task-id="${id}" title="다시 진행">
-         <i data-lucide="rotate-ccw"></i><span class="lc-btn-label">다시 진행</span>
-       </button>`
-    : `<button class="register-recurring-todos-btn lc-btn" data-task-id="${id}" title="오늘 할일 등록하기">
-         <i data-lucide="calendar-check"></i><span class="lc-btn-label">할일 등록</span>
-       </button>
-       <button class="complete-recurring-btn lc-btn is-ok" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음">
-         <i data-lucide="check"></i><span class="lc-btn-label">완료</span>
-       </button>`;
-
+// 영역 묶음 하나: 영역색 띠 + 소제목 + 항목들
+function renderRecurringGroup(group, isCompleted, today) {
+  const cat = RECURRING_CATEGORY[group.key] || { label: group.key || '기타', icon: 'repeat', color: 'var(--t-muted)' };
   return `
-    <div class="recurring-task-row recurring-edit-target lc-row${isCompleted ? ' is-done' : ''}" data-task-id="${id}" title="눌러서 수정" style="--lc-color: ${color};">
-      <div class="lc-row-main">
-        <div class="lc-title">${escapeHtml(task.title)}</div>
-        <div class="lc-row-meta">
-          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(categoryLabel)}</span>
-          <span class="lc-meta-item"><i data-lucide="repeat"></i>${escapeHtml(repeatLabel)}</span>
-          <span class="lc-meta-item"><i data-lucide="calendar"></i>${escapeHtml(dateRange)}</span>
-        </div>
-      </div>
-      <div class="lc-row-side">
-        ${actions}
-        <button class="delete-recurring-btn lc-icon-btn is-danger" data-task-id="${id}" title="삭제" aria-label="삭제">
-          <i data-lucide="trash-2"></i>
-        </button>
-      </div>
-    </div>
+    <section class="lc-group" style="--lc-color: ${cat.color};" aria-label="${escapeHtml(cat.label)}">
+      <h3 class="lc-group-head"><i data-lucide="${cat.icon}"></i>${escapeHtml(cat.label)}<span class="lc-group-count">${group.items.length}</span></h3>
+      ${group.items.map(task => renderRecurringItem(task, isCompleted, today)).join('')}
+    </section>
   `;
 }
 
-function renderRecurringTaskCard(task, isCompleted = false) {
-  const { categoryLabel, color, icon, repeatLabel, dateRange } = getRecurringDisplay(task);
+// 항목 하나 — 카드·리스트 보기가 같은 마크업을 쓰고 배치만 CSS로 바꾼다
+function renderRecurringItem(task, isCompleted, today) {
   const id = escapeHtml(task.id);
-
-  // 진행중: 「오늘 할일 등록하기」 + 「완료」 / 완료: 「다시 진행」
-  const footerButtons = isCompleted
-    ? `<button class="reactivate-recurring-btn lc-btn is-main" data-task-id="${id}">
+  // 진행중: 「할일 등록」(포인트색) + 「완료」 / 완료: 「다시 진행」. 삭제는 아이콘만
+  const actions = isCompleted
+    ? `<button class="reactivate-recurring-btn lc-act is-main" data-task-id="${id}" title="다시 반복합니다">
          <i data-lucide="rotate-ccw"></i>다시 진행
        </button>`
-    : `<button class="register-recurring-todos-btn lc-btn is-main" data-task-id="${id}">
-         <i data-lucide="calendar-check"></i>오늘 할일 등록하기
+    : `<button class="register-recurring-todos-btn lc-act is-main" data-task-id="${id}" title="기간 안의 해당 날짜마다 할일을 만들어 오늘 화면에 넣습니다">
+         <i data-lucide="calendar-check"></i>할일 등록
        </button>
-       <button class="complete-recurring-btn lc-btn is-ok" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음">
-         <i data-lucide="check"></i>완료
+       <button class="complete-recurring-btn lc-act is-ok" data-task-id="${id}" title="이 반복업무를 끝냅니다 — 더 이상 할일을 만들지 않습니다">
+         <i data-lucide="check-circle-2"></i>완료
        </button>`;
 
   return `
-    <div class="recurring-task-card recurring-edit-target lc-card${isCompleted ? ' is-done' : ''}" data-task-id="${id}" title="눌러서 수정" style="--lc-color: ${color};">
-      <div class="lc-head">
-        <div class="fx-1 minw-0">
-          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(categoryLabel)}</span>
+    <div class="recurring-task-card recurring-edit-target lc-item${isCompleted ? ' is-done' : ''}" data-task-id="${id}" title="눌러서 수정">
+      <div class="lc-item-top">
+        <div class="lc-item-main">
           <h4 class="lc-title">${escapeHtml(task.title)}</h4>
+          <div class="lc-meta">
+            <span>${escapeHtml(getRepeatLabel(task))}</span>
+            <span>${escapeHtml(recurringPeriodLabel(task, today))}</span>
+          </div>
         </div>
-        ${isCompleted ? '<span class="lc-badge">완료</span>' : ''}
-        <button class="delete-recurring-btn lc-icon-btn is-danger" data-task-id="${id}" title="삭제" aria-label="삭제">
+      </div>
+      <div class="lc-actions">
+        ${actions}
+        <button class="delete-recurring-btn lc-act is-icon is-danger" data-task-id="${id}" title="삭제" aria-label="삭제">
           <i data-lucide="trash-2"></i>
         </button>
       </div>
-      <div class="lc-meta">
-        <span class="lc-meta-item"><i data-lucide="repeat"></i>${escapeHtml(repeatLabel)}</span>
-        <span class="lc-meta-item"><i data-lucide="calendar"></i>${escapeHtml(dateRange)}</span>
-      </div>
-      <div class="lc-foot">${footerButtons}</div>
     </div>
   `;
 }
