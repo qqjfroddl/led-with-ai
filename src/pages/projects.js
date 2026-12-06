@@ -3,6 +3,8 @@ import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getToday, getDDay } from '../utils/date.js';
+import { escapeHtml } from '../utils/reflectionMarkdown.js';
+import { PROJECT_VIEW_STORAGE_KEY, readViewMode, saveViewMode } from '../utils/listViewMode.js';
 
 // 동기화 플래그 (무한 루프 방지)
 let syncingTodo = false;
@@ -21,6 +23,9 @@ let editingProjectTaskId = null;
 // 현재 활성 탭 (in_progress / completed)
 let activeProjectTab = 'in_progress';
 
+// 보기 방식 (card / list) — 기기별로 기억
+let projectViewMode = readViewMode(PROJECT_VIEW_STORAGE_KEY);
+
 // 현재 펼쳐진 프로젝트 ID
 let expandedProjectId = null;
 
@@ -31,15 +36,15 @@ export async function renderProjects() {
   }
 
   const html = `
-    <div class="card bg-accent-soft bd-2px-solid-accent sh-0-8px-24px-rgba42_38_34_0_07">
-      <div class="card-header bdb-2px-solid-accent-line pb-1rem mb-1_25rem">
+    <div class="card">
+      <div class="card-header">
         <div class="d-flex ai-center gap-0_75rem">
-          <div class="w-40px h-40px bg-accent br-12px d-flex ai-center jc-center sh-0-4px-12px-rgba42_38_34_0_15">
-            <i class="w-24px h-24px c-white sw-2_5" data-lucide="folder-kanban"></i>
+          <div class="w-40px h-40px d-flex ai-center jc-center">
+            <i class="w-24px h-24px sw-2_5" data-lucide="folder-kanban"></i>
           </div>
           <div class="fx-1">
-            <div class="card-title c-accent fz-1_5rem m-0">프로젝트</div>
-            <p class="c-muted fz-1rem m-0_25rem-0-0-0">프로젝트를 관리하고 할일을 등록하세요</p>
+            <div class="card-title m-0">프로젝트</div>
+            <p class="c-muted fz-0_9rem m-0_25rem-0-0-0">프로젝트를 관리하고 할일을 등록하세요. 카드를 누르면 할일이 펼쳐집니다</p>
           </div>
           <button id="add-project-btn" class="btn btn-primary p-0_5rem-1rem fz-0_9rem">
             <i class="w-16px h-16px" data-lucide="plus"></i>
@@ -49,29 +54,37 @@ export async function renderProjects() {
       </div>
 
       <div class="d-block" id="projects-content">
-        <!-- 탭 영역 -->
-        <div class="d-flex gap-0_5rem mb-1_25rem" id="projects-tabs">
-          <button id="tab-in-progress" class="project-tab active fx-1 p-0_75rem bd-2px-solid-accent br-8px bg-accent c-white fwt-600 cur-pointer tr-all-0_2s" data-tab="in_progress">
-            <i class="w-16px h-16px mr-0_5rem" data-lucide="loader"></i>
-            진행중 (<span id="in-progress-count">0</span>)
-          </button>
-          <button id="tab-completed" class="project-tab fx-1 p-0_75rem bd-2px-solid-line2 br-8px bg-bg2 c-muted fwt-600 cur-pointer tr-all-0_2s" data-tab="completed">
-            <i class="w-16px h-16px mr-0_5rem" data-lucide="check-circle"></i>
-            완료 (<span id="completed-count">0</span>)
-          </button>
+        <!-- 진행중/완료 탭 + 보기 방식 (공용 스타일: styles/collection.css) -->
+        <div class="lc-bar" id="projects-tabs">
+          <div class="lc-tabs" role="tablist" aria-label="프로젝트 상태">
+            <button id="tab-in-progress" class="project-tab lc-tab" role="tab" data-tab="in_progress" aria-selected="true">
+              진행중 <span class="lc-count" id="in-progress-count">0</span>
+            </button>
+            <button id="tab-completed" class="project-tab lc-tab" role="tab" data-tab="completed" aria-selected="false">
+              완료 <span class="lc-count" id="completed-count">0</span>
+            </button>
+          </div>
+          <div class="lc-seg" role="group" aria-label="보기 방식">
+            <button class="project-view-btn" data-view="card" title="카드로 보기" aria-pressed="true">
+              <i data-lucide="layout-grid"></i><span class="lc-seg-label">카드</span>
+            </button>
+            <button class="project-view-btn" data-view="list" title="리스트로 보기" aria-pressed="false">
+              <i data-lucide="list"></i><span class="lc-seg-label">리스트</span>
+            </button>
+          </div>
         </div>
 
-        <!-- 카드 그리드 -->
-        <div class="d-grid gtc-repeatauto-fill_minmax280px_1fr gap-1rem mb-1rem" id="projects-grid"></div>
-        
+        <!-- 프로젝트 목록 (카드: lc-grid / 리스트: lc-list) -->
+        <div class="lc-grid" id="projects-grid"></div>
+
         <!-- 빈 상태 -->
-        <div class="ta-center p-3rem-1rem c-muted2 d-none" id="projects-empty">
-          <i class="w-48px h-48px m-0-auto-1rem op-0_5" data-lucide="folder-x"></i>
-          <p class="fz-1_1rem mb-0_5rem" id="projects-empty-title">진행중인 프로젝트가 없습니다</p>
-          <p class="fz-0_9rem" id="projects-empty-desc">새 프로젝트를 추가하여 시작하세요</p>
+        <div class="lc-empty d-none" id="projects-empty">
+          <i data-lucide="folder-x"></i>
+          <p class="lc-empty-title" id="projects-empty-title">진행중인 프로젝트가 없습니다</p>
+          <p class="lc-empty-desc" id="projects-empty-desc">새 프로젝트를 추가하여 시작하세요</p>
         </div>
 
-        <!-- 펼쳐진 프로젝트 상세 영역 -->
+        <!-- 선택한 프로젝트 상세 -->
         <div class="d-none mt-1rem" id="project-detail"></div>
       </div>
     </div>
@@ -210,13 +223,16 @@ async function loadProjects(profile) {
       return;
     }
 
-    if (projectsGrid) projectsGrid.style.display = 'grid';
+    if (projectsGrid) projectsGrid.style.display = '';
     if (projectsEmpty) projectsEmpty.style.display = 'none';
+    updateViewStyles();
 
-    // 카드 그리드 렌더링
-    const cardsHtml = projectsToShow.map(project => renderProjectCardCompact(project)).join('');
+    // 카드 그리드 / 리스트 렌더링
     if (projectsGrid) {
-      projectsGrid.innerHTML = cardsHtml;
+      projectsGrid.className = projectViewMode === 'list' ? 'lc-list' : 'lc-grid';
+      projectsGrid.innerHTML = projectsToShow
+        .map(project => projectViewMode === 'list' ? renderProjectRow(project) : renderProjectCardCompact(project))
+        .join('');
     }
 
     // 펼쳐진 프로젝트가 있으면 상세 영역 렌더링
@@ -240,55 +256,62 @@ async function loadProjects(profile) {
   }
 }
 
+// 카드·리스트가 함께 쓰는 표시값
+const PROJECT_CATEGORY = {
+  self_dev: { label: '자기계발', icon: 'book-open', color: 'var(--t-cat-growth)' },
+  relationship: { label: '가족/관계', icon: 'heart', color: 'var(--t-cat-personal)' },
+  work_finance: { label: '업무/재정', icon: 'briefcase', color: 'var(--t-cat-work)' }
+};
+
+function getProjectDisplay(project) {
+  const cat = PROJECT_CATEGORY[project.category] || { label: project.category || '기타', icon: 'folder', color: 'var(--t-muted)' };
+  const progress = project.totalCount > 0 ? Math.round((project.completedCount / project.totalCount) * 100) : 0;
+  return { ...cat, progress, isExpanded: expandedProjectId === project.id };
+}
+
+function renderProjectProgress(project, progress) {
+  return `
+    <div class="lc-progress" aria-label="진행률 ${progress}%">
+      <div class="lc-progress-track"><div class="lc-progress-fill" style="width: ${progress}%;"></div></div>
+      <span class="lc-progress-num">${project.completedCount}/${project.totalCount} · ${progress}%</span>
+    </div>`;
+}
+
 // 카드 그리드용 컴팩트 카드 렌더링
 function renderProjectCardCompact(project) {
-  const categoryLabels = {
-    self_dev: '자기계발',
-    relationship: '가족/관계',
-    work_finance: '업무/재정'
-  };
-
-  const categoryIcons = {
-    self_dev: 'book-open',
-    relationship: 'heart',
-    work_finance: 'briefcase'
-  };
-
-  const categoryColors = {
-    self_dev: { bg: 'var(--t-accent2-soft)', border: 'var(--t-accent2-line)', gradient: 'var(--t-accent2)', shadow: 'rgba(42,38,34, 0.15)' },
-    relationship: { bg: 'var(--t-cat-personal-soft)', border: 'var(--t-cat-personal-line)', gradient: 'var(--t-cat-personal)', shadow: 'rgba(42,38,34, 0.15)' },
-    work_finance: { bg: 'var(--t-cat-work-soft)', border: 'var(--t-cat-work-line)', gradient: 'var(--t-cat-work)', shadow: 'rgba(42,38,34, 0.15)' }
-  };
-
-  const colors = categoryColors[project.category] || categoryColors.self_dev;
-  const icon = categoryIcons[project.category] || 'folder';
-  const progress = project.totalCount > 0 ? Math.round((project.completedCount / project.totalCount) * 100) : 0;
-  const isExpanded = expandedProjectId === project.id;
-
+  const { label, icon, color, progress, isExpanded } = getProjectDisplay(project);
+  const id = escapeHtml(project.id);
   return `
-    <div class="project-card-compact ${isExpanded ? 'expanded' : ''} br-12px p-1rem cur-pointer tr-all-0_2s" data-project-id="${project.id}" style="background: ${project.isCompleted ? 'var(--t-bg2)' : colors.bg}; border: 2px solid ${project.isCompleted ? 'var(--t-line2)' : colors.border}; box-shadow: ${isExpanded ? `0 8px 24px ${colors.shadow}` : '0 2px 8px rgba(42,38,34, 0.08)'}; ${isExpanded ? `transform: scale(1.02);` : ''}
-                ${project.isCompleted ? 'opacity: 0.8;' : ''}">
-      <div class="d-flex ai-start gap-0_75rem">
-        <div class="w-36px h-36px br-10px d-flex ai-center jc-center fs-0" style="background: ${project.isCompleted ? 'var(--t-muted2)' : colors.gradient};">
-          <i class="w-20px h-20px c-white" data-lucide="${project.isCompleted ? 'check-circle' : icon}"></i>
-        </div>
+    <div class="project-card-compact lc-card${isExpanded ? ' is-selected expanded' : ''}${project.isCompleted ? ' is-done' : ''}" data-project-id="${id}" aria-expanded="${isExpanded}" style="--lc-color: ${color};">
+      <div class="lc-head">
         <div class="fx-1 minw-0">
-          <h4 class="fz-1rem fwt-600 m-0-0-0_25rem-0 wb-break-word ow-break-word lh-1_3" style="color: ${project.isCompleted ? 'var(--t-muted)' : 'var(--t-text)'};">${project.name}</h4>
-          <div class="d-flex ai-center gap-0_5rem fwrap-wrap">
-            <span class="fz-0_75rem p-0_125rem-0_5rem c-white br-999px fwt-500" style="background: ${project.isCompleted ? 'var(--t-line)' : colors.gradient};">${categoryLabels[project.category]}</span>
-          </div>
+          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(label)}</span>
+          <h4 class="lc-title">${escapeHtml(project.name)}</h4>
         </div>
+        ${project.isCompleted ? '<span class="lc-badge">완료</span>' : ''}
         <i class="w-18px h-18px c-muted2 fs-0" data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}"></i>
       </div>
-      
-      <div class="mt-0_75rem">
-        <div class="d-flex jc-space-between ai-center mb-0_25rem">
-          <span class="fz-0_75rem c-muted">${project.completedCount} / ${project.totalCount}</span>
-          <span class="fz-0_75rem fwt-600" style="color: ${project.isCompleted ? 'var(--t-success)' : 'var(--t-text)'};">${progress}%</span>
+      ${renderProjectProgress(project, progress)}
+    </div>
+  `;
+}
+
+// 리스트 보기의 한 줄
+function renderProjectRow(project) {
+  const { label, icon, color, progress, isExpanded } = getProjectDisplay(project);
+  const id = escapeHtml(project.id);
+  return `
+    <div class="project-card-compact lc-row${isExpanded ? ' is-selected expanded' : ''}${project.isCompleted ? ' is-done' : ''}" data-project-id="${id}" aria-expanded="${isExpanded}" style="--lc-color: ${color};">
+      <div class="lc-row-main">
+        <div class="lc-title">${escapeHtml(project.name)}</div>
+        <div class="lc-row-meta">
+          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(label)}</span>
+          ${project.isCompleted ? '<span class="lc-badge">완료</span>' : ''}
         </div>
-        <div class="w-100pct h-6px bg-line br-999px ov-hidden">
-          <div class="h-100pct tr-width-0_3s" style="width: ${progress}%; background: ${project.isCompleted ? 'var(--t-success)' : colors.gradient};"></div>
-        </div>
+      </div>
+      <div class="lc-row-side">
+        ${renderProjectProgress(project, progress)}
+        <i class="w-18px h-18px c-muted2 fs-0" data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}"></i>
       </div>
     </div>
   `;
@@ -326,8 +349,8 @@ async function renderProjectDetail(project, profile) {
   const tasksList = tasks || [];
 
   projectDetail.innerHTML = `
-    <div class="br-12px p-1_25rem sh-0-4px-12px-rgba42_38_34_0_1" style="background: ${project.isCompleted ? 'var(--t-bg)' : colors.bg}; border: 2px solid ${project.isCompleted ? 'var(--t-line)' : colors.border};">
-      <div class="d-flex jc-space-between ai-center mb-1rem pb-0_75rem" style="border-bottom: 1px dashed ${project.isCompleted ? 'var(--t-line2)' : colors.border};">
+    <div class="lc-detail${project.isCompleted ? ' is-done' : ''}" style="--lc-color: ${colors.gradient};">
+      <div class="d-flex jc-space-between ai-center mb-1rem pb-0_75rem" style="border-bottom: 1px solid var(--t-line);">
         <h3 class="c-text fz-1_1rem fwt-700 m-0 wb-break-word ow-break-word lh-1_4">
           <i class="w-18px h-18px mr-0_5rem va--3px" data-lucide="list-checks"></i>
           ${project.name} 할일 목록
@@ -339,10 +362,10 @@ async function renderProjectDetail(project, profile) {
               다시 진행
             </button>
           ` : ''}
-          <button class="edit-project-btn bg-transparent bd-none c-muted cur-pointer p-0_25rem" data-project-id="${project.id}">
+          <button class="edit-project-btn lc-icon-btn" title="프로젝트 수정" aria-label="프로젝트 수정" data-project-id="${project.id}">
             <i class="w-16px h-16px" data-lucide="pencil"></i>
           </button>
-          <button class="delete-project-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem" data-project-id="${project.id}">
+          <button class="delete-project-btn lc-icon-btn is-danger" title="프로젝트 삭제" aria-label="프로젝트 삭제" data-project-id="${project.id}">
             <i class="w-16px h-16px" data-lucide="trash-2"></i>
           </button>
         </div>
@@ -360,13 +383,13 @@ async function renderProjectDetail(project, profile) {
 
       ${!project.isCompleted ? `
         <div class="d-flex gap-0_5rem mb-1rem">
-          <input class="fx-1 p-0_625rem br-8px fz-0_95rem bg-surface" type="text" id="project-task-input-${project.id}" placeholder="할일을 입력하세요... (Enter로 추가)" style="border: 2px solid ${colors.border};">
-          <button class="add-project-task-btn p-0_625rem-1rem c-white bd-none br-8px fwt-600 cur-pointer" data-project-id="${project.id}" style="background: ${colors.gradient};">
+          <input class="fx-1 p-0_625rem br-8px fz-0_95rem bg-surface" type="text" id="project-task-input-${project.id}" placeholder="할일을 입력하세요... (Enter로 추가)" style="border: 1px solid var(--t-line2);">
+          <button class="add-project-task-btn p-0_625rem-1rem bd-none br-8px fwt-600 cur-pointer" data-project-id="${project.id}" style="background: var(--t-accent); color: var(--t-on-accent);">
             <i class="w-16px h-16px" data-lucide="plus"></i>
           </button>
         </div>
 
-        <button class="register-todos-btn w-100pct p-0_75rem bg-accent c-white bd-none br-8px fwt-600 cur-pointer sh-0-2px-8px-rgba42_38_34_0_15" data-project-id="${project.id}">
+        <button class="register-todos-btn lc-btn is-main w-100pct" data-project-id="${project.id}">
           <i class="w-18px h-18px mr-0_5rem" data-lucide="calendar-check"></i>
           오늘 할일 등록하기
         </button>
@@ -477,10 +500,10 @@ function renderProjectTask(task, projectCategory) {
           ${ddayBadge ? `<span class="project-task-dday-pc fs-0 ml-0_5rem">${ddayBadge}</span>` : ''}
         `}
         ${!isEditing ? `
-          <button class="project-task-dates-btn bg-transparent bd-none c-accent cur-pointer p-0_25rem fs-0" data-task-id="${task.id}" title="시작일/종료일 설정">
+          <button class="project-task-dates-btn lc-icon-btn" data-task-id="${task.id}" title="시작일/종료일 설정">
             <i class="w-18px h-18px" data-lucide="calendar-range"></i>
           </button>
-          <button class="project-task-edit-btn bg-transparent bd-none c-success cur-pointer p-0_25rem fs-0" data-task-id="${task.id}" title="수정">
+          <button class="project-task-edit-btn lc-icon-btn" data-task-id="${task.id}" title="수정">
             <i class="w-16px h-16px" data-lucide="pencil"></i>
           </button>
         ` : `
@@ -491,7 +514,7 @@ function renderProjectTask(task, projectCategory) {
             <i class="w-18px h-18px" data-lucide="x"></i>
           </button>
         `}
-        <button class="project-task-delete-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem fs-0" data-task-id="${task.id}" title="삭제" ${isEditing ? 'disabled' : ''}>
+        <button class="project-task-delete-btn lc-icon-btn is-danger" data-task-id="${task.id}" title="삭제" ${isEditing ? 'disabled' : ''}>
           <i class="w-16px h-16px" data-lucide="trash-2"></i>
         </button>
       </div>
@@ -556,6 +579,18 @@ function setupEventHandlers(profile) {
     // 프로젝트 추가 버튼
     if (e.target.closest('#add-project-btn')) {
       openProjectModal(null, profile);
+      return;
+    }
+
+    // 보기 방식 전환 (카드 / 리스트)
+    const viewBtn = e.target.closest('.project-view-btn');
+    if (viewBtn) {
+      const mode = viewBtn.dataset.view === 'list' ? 'list' : 'card';
+      if (mode !== projectViewMode) {
+        projectViewMode = mode;
+        saveViewMode(PROJECT_VIEW_STORAGE_KEY, mode);
+        await loadProjects(profile);
+      }
       return;
     }
 
@@ -1530,34 +1565,15 @@ async function registerProjectTasksToTodos(projectId, profile) {
 
 // 탭 스타일 업데이트
 function updateTabStyles() {
-  const tabInProgress = document.getElementById('tab-in-progress');
-  const tabCompleted = document.getElementById('tab-completed');
-  
-  if (tabInProgress) {
-    if (activeProjectTab === 'in_progress') {
-      tabInProgress.style.background = 'var(--t-accent)';
-      tabInProgress.style.borderColor = 'var(--t-accent)';
-      tabInProgress.style.color = 'var(--t-on-accent)';
-    } else {
-      tabInProgress.style.background = 'var(--t-bg2)';
-      tabInProgress.style.borderColor = 'var(--t-line2)';
-      tabInProgress.style.color = 'var(--t-muted)';
-    }
-  }
-  
-  if (tabCompleted) {
-    if (activeProjectTab === 'completed') {
-      tabCompleted.style.background = 'var(--t-success)';
-      tabCompleted.style.borderColor = 'var(--t-success)';
-      tabCompleted.style.color = 'var(--t-on-accent)';
-    } else {
-      tabCompleted.style.background = 'var(--t-bg2)';
-      tabCompleted.style.borderColor = 'var(--t-line2)';
-      tabCompleted.style.color = 'var(--t-muted)';
-    }
-  }
-  
-  if (window.lucide?.createIcons) window.lucide.createIcons();
+  document.querySelectorAll('.project-tab').forEach(tab => {
+    tab.setAttribute('aria-selected', tab.dataset.tab === activeProjectTab ? 'true' : 'false');
+  });
+}
+
+function updateViewStyles() {
+  document.querySelectorAll('.project-view-btn').forEach(btn => {
+    btn.setAttribute('aria-pressed', btn.dataset.view === projectViewMode ? 'true' : 'false');
+  });
 }
 
 // 프로젝트 다시 진행하기 (완료 → 진행중)

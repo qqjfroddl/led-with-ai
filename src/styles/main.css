@@ -75,6 +75,10 @@ body {
   /* padding-top 제거 - 헤더가 fixed가 아니므로 불필요 */
 }
 
+/* 버튼·입력칸도 본문 글꼴(페이퍼로지)을 쓴다. 브라우저 기본값은 시스템 글꼴이라
+   탭·버튼 글자만 다른 글꼴로 보였다 (2026-12-06 소장님 지적) */
+button, input, select, textarea { font-family: inherit; }
+
 #app {
   max-width: 1200px;
   margin: 0 auto;

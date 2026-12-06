@@ -45,15 +45,15 @@ export async function renderRecurring() {
   }
 
   const html = `
-    <div class="card bg-accent2-soft bd-2px-solid-accent2 sh-0-8px-24px-rgba42_38_34_0_07">
-      <div class="card-header bdb-2px-solid-accent2-line pb-1rem mb-1_25rem">
+    <div class="card">
+      <div class="card-header">
         <div class="d-flex ai-center gap-0_75rem">
-          <div class="w-40px h-40px bg-accent2 br-12px d-flex ai-center jc-center sh-0-4px-12px-rgba42_38_34_0_15">
-            <i class="w-24px h-24px c-white sw-2_5" data-lucide="repeat"></i>
+          <div class="w-40px h-40px d-flex ai-center jc-center">
+            <i class="w-24px h-24px sw-2_5" data-lucide="repeat"></i>
           </div>
           <div class="fx-1">
-            <div class="card-title c-accent2 fz-1_5rem m-0">반복업무</div>
-            <p class="c-muted fz-1rem m-0_25rem-0-0-0">반복되는 할일을 설정하고 관리하세요</p>
+            <div class="card-title m-0">반복업무</div>
+            <p class="c-muted fz-0_9rem m-0_25rem-0-0-0">정해진 요일마다 할일을 자동으로 만들어 줍니다. 카드를 누르면 수정합니다</p>
           </div>
           <button id="add-recurring-btn" class="btn btn-primary p-0_5rem-1rem fz-0_9rem">
             <i class="w-16px h-16px" data-lucide="plus"></i>
@@ -63,36 +63,34 @@ export async function renderRecurring() {
       </div>
 
       <div class="d-block" id="recurring-content">
-        <!-- 진행중/완료 탭 + 보기 방식 -->
-        <div class="d-flex ai-center gap-0_5rem mb-1_25rem fwrap-wrap">
-          <div class="d-flex gap-0_5rem fx-1" style="min-width: 240px;">
-            <button id="recurring-tab-in-progress" class="recurring-tab fx-1 p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s" data-tab="in_progress" style="border: 2px solid var(--t-accent); background: var(--t-accent); color: var(--t-on-accent);">
-              <i class="w-16px h-16px mr-0_5rem" data-lucide="loader"></i>
-              진행중 (<span id="recurring-in-progress-count">0</span>)
+        <!-- 진행중/완료 탭 + 보기 방식 (공용 스타일: styles/collection.css) -->
+        <div class="lc-bar">
+          <div class="lc-tabs" role="tablist" aria-label="반복업무 상태">
+            <button id="recurring-tab-in-progress" class="recurring-tab lc-tab" role="tab" data-tab="in_progress" aria-selected="true">
+              진행중 <span class="lc-count" id="recurring-in-progress-count">0</span>
             </button>
-            <button id="recurring-tab-completed" class="recurring-tab fx-1 p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s" data-tab="completed" style="border: 2px solid var(--t-line2); background: var(--t-bg2); color: var(--t-muted);">
-              <i class="w-16px h-16px mr-0_5rem" data-lucide="check-circle"></i>
-              완료 (<span id="recurring-completed-count">0</span>)
+            <button id="recurring-tab-completed" class="recurring-tab lc-tab" role="tab" data-tab="completed" aria-selected="false">
+              완료 <span class="lc-count" id="recurring-completed-count">0</span>
             </button>
           </div>
-          <div class="d-flex fs-0" role="group" aria-label="보기 방식" style="border: 2px solid var(--t-line2); border-radius: 8px; overflow: hidden;">
-            <button class="recurring-view-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 tr-all-0_2s" data-view="card" title="카드로 보기" aria-pressed="true" style="border: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">
-              <i class="w-16px h-16px" data-lucide="layout-grid"></i>카드
+          <div class="lc-seg" role="group" aria-label="보기 방식">
+            <button class="recurring-view-btn" data-view="card" title="카드로 보기" aria-pressed="true">
+              <i data-lucide="layout-grid"></i><span class="lc-seg-label">카드</span>
             </button>
-            <button class="recurring-view-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 tr-all-0_2s" data-view="list" title="리스트로 보기" aria-pressed="false" style="border: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">
-              <i class="w-16px h-16px" data-lucide="list"></i>리스트
+            <button class="recurring-view-btn" data-view="list" title="리스트로 보기" aria-pressed="false">
+              <i data-lucide="list"></i><span class="lc-seg-label">리스트</span>
             </button>
           </div>
         </div>
 
-        <!-- 반복업무 목록 (카드: 그리드 / 리스트: 세로 줄) -->
-        <div class="d-grid gtc-repeatauto-fill_minmax280px_1fr gap-1rem mb-1rem" id="recurring-tasks-list"></div>
+        <!-- 반복업무 목록 (카드: lc-grid / 리스트: lc-list) -->
+        <div class="lc-grid" id="recurring-tasks-list"></div>
 
         <!-- 빈 상태 -->
-        <div class="ta-center p-3rem-1rem c-muted2 d-none" id="recurring-empty">
-          <i class="w-48px h-48px m-0-auto-1rem op-0_5" data-lucide="repeat"></i>
-          <p class="fz-1_1rem mb-0_5rem" id="recurring-empty-title">진행중인 반복업무가 없습니다</p>
-          <p class="fz-0_9rem" id="recurring-empty-desc">새 반복업무를 추가하여 시작하세요</p>
+        <div class="lc-empty d-none" id="recurring-empty">
+          <i data-lucide="repeat"></i>
+          <p class="lc-empty-title" id="recurring-empty-title">진행중인 반복업무가 없습니다</p>
+          <p class="lc-empty-desc" id="recurring-empty-desc">새 반복업무를 추가하여 시작하세요</p>
         </div>
       </div>
     </div>
@@ -293,41 +291,24 @@ function renderRecurringTasks(profile) {
   if (emptyState) emptyState.style.display = 'none';
   const isCompletedTab = activeRecurringTab === 'completed';
 
-  if (recurringViewMode === 'list') {
-    tasksList.style.display = 'flex';
-    tasksList.style.flexDirection = 'column';
-    tasksList.style.gap = '0.5rem';
-    tasksList.innerHTML = visible.map(task => renderRecurringTaskRow(task, isCompletedTab)).join('');
-  } else {
-    tasksList.style.display = 'grid';
-    tasksList.style.flexDirection = '';
-    tasksList.style.gap = '';
-    tasksList.innerHTML = visible.map(task => renderRecurringTaskCard(task, isCompletedTab)).join('');
-  }
+  tasksList.style.display = '';
+  tasksList.className = recurringViewMode === 'list' ? 'lc-list' : 'lc-grid';
+  tasksList.innerHTML = visible
+    .map(task => recurringViewMode === 'list' ? renderRecurringTaskRow(task, isCompletedTab) : renderRecurringTaskCard(task, isCompletedTab))
+    .join('');
 
   if (window.lucide?.createIcons) window.lucide.createIcons();
 }
 
 function updateRecurringTabStyles() {
-  const tabInProgress = document.getElementById('recurring-tab-in-progress');
-  const tabCompleted = document.getElementById('recurring-tab-completed');
-  const setStyle = (el, active, activeColor) => {
-    if (!el) return;
-    el.style.background = active ? activeColor : 'var(--t-bg2)';
-    el.style.borderColor = active ? activeColor : 'var(--t-line2)';
-    el.style.color = active ? 'var(--t-on-accent)' : 'var(--t-muted)';
-    el.setAttribute('aria-selected', active ? 'true' : 'false');
-  };
-  setStyle(tabInProgress, activeRecurringTab === 'in_progress', 'var(--t-accent)');
-  setStyle(tabCompleted, activeRecurringTab === 'completed', 'var(--t-success)');
+  document.querySelectorAll('.recurring-tab').forEach(tab => {
+    tab.setAttribute('aria-selected', tab.dataset.tab === activeRecurringTab ? 'true' : 'false');
+  });
 }
 
 function updateRecurringViewStyles() {
   document.querySelectorAll('.recurring-view-btn').forEach(btn => {
-    const active = btn.dataset.view === recurringViewMode;
-    btn.style.background = active ? 'var(--t-accent)' : 'var(--t-surface)';
-    btn.style.color = active ? 'var(--t-on-accent)' : 'var(--t-muted)';
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', btn.dataset.view === recurringViewMode ? 'true' : 'false');
   });
 }
 
@@ -345,11 +326,12 @@ function getRecurringDisplay(task) {
     self_dev: 'book-open',
     personal: 'home'
   };
+  // 오늘 화면의 영역 색과 같은 토큰
   const categoryColors = {
-    work: { bg: 'var(--t-cat-work-soft)', border: 'var(--t-cat-work-line)', gradient: 'var(--t-cat-work)' },
-    job: { bg: 'var(--t-cat-job-soft)', border: 'var(--t-cat-job-line)', gradient: 'var(--t-cat-job)' },
-    self_dev: { bg: 'var(--t-accent2-soft)', border: 'var(--t-accent2-line)', gradient: 'var(--t-accent2)' },
-    personal: { bg: 'var(--t-cat-personal-soft)', border: 'var(--t-cat-personal-line)', gradient: 'var(--t-cat-personal)' }
+    work: 'var(--t-cat-work)',
+    job: 'var(--t-cat-job)',
+    self_dev: 'var(--t-cat-growth)',
+    personal: 'var(--t-cat-personal)'
   };
   const config = task.repeat_config || {};
   const repeatTypeLabels = {
@@ -363,7 +345,7 @@ function getRecurringDisplay(task) {
   return {
     categoryLabel: categoryLabels[task.category] || task.category,
     icon: categoryIcons[task.category] || 'repeat',
-    colors: categoryColors[task.category] || categoryColors.work,
+    color: categoryColors[task.category] || 'var(--t-muted)',
     repeatLabel: repeatTypeLabels[task.repeat_type] || task.repeat_type,
     dateRange: `${task.start_date} ~ ${task.end_date || addMonthsStr(task.start_date, 3)}`
   };
@@ -377,36 +359,33 @@ function addMonthsStr(dateStr, months) {
 
 // 리스트 보기의 한 줄
 function renderRecurringTaskRow(task, isCompleted) {
-  const { categoryLabel, icon, colors, repeatLabel, dateRange } = getRecurringDisplay(task);
+  const { categoryLabel, icon, color, repeatLabel, dateRange } = getRecurringDisplay(task);
   const id = escapeHtml(task.id);
   const actions = isCompleted
-    ? `<button class="reactivate-recurring-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 fs-0" data-task-id="${id}" title="다시 진행" style="border: 1px solid var(--t-line2); background: var(--t-surface); color: var(--t-text); border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
-         <i class="w-14px h-14px" data-lucide="rotate-ccw"></i>다시 진행
+    ? `<button class="reactivate-recurring-btn lc-btn" data-task-id="${id}" title="다시 진행">
+         <i data-lucide="rotate-ccw"></i><span class="lc-btn-label">다시 진행</span>
        </button>`
-    : `<button class="register-recurring-todos-btn d-flex ai-center cur-pointer fs-0" data-task-id="${id}" title="오늘 할일 등록하기" aria-label="오늘 할일 등록하기" style="border: none; background: var(--t-accent); color: var(--t-on-accent); border-radius: 6px; padding: 0.4rem;">
-         <i class="w-16px h-16px" data-lucide="calendar-check"></i>
+    : `<button class="register-recurring-todos-btn lc-btn" data-task-id="${id}" title="오늘 할일 등록하기">
+         <i data-lucide="calendar-check"></i><span class="lc-btn-label">할일 등록</span>
        </button>
-       <button class="complete-recurring-btn d-flex ai-center gap-0_25rem cur-pointer fwt-600 fs-0" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음" style="border: 1px solid var(--t-success); background: var(--t-surface); color: var(--t-success); border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
-         <i class="w-14px h-14px" data-lucide="check"></i>완료
+       <button class="complete-recurring-btn lc-btn is-ok" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음">
+         <i data-lucide="check"></i><span class="lc-btn-label">완료</span>
        </button>`;
 
   return `
-    <div class="recurring-task-row recurring-edit-target d-flex ai-center gap-0_75rem cur-pointer tr-all-0_2s" data-task-id="${id}" title="눌러서 수정" style="background: var(--t-surface); border: 1px solid ${colors.border}; border-left: 4px solid ${colors.gradient}; border-radius: 10px; padding: 0.6rem 0.75rem;${isCompleted ? ' opacity: 0.8;' : ''}">
-      <div class="w-28px h-28px br-8px d-flex ai-center jc-center fs-0" style="background: ${colors.gradient};">
-        <i class="w-16px h-16px c-white" data-lucide="${icon}"></i>
-      </div>
-      <div class="fx-1 minw-0">
-        <div class="c-text fwt-600 wb-break-word" style="font-size: 0.95rem; line-height: 1.4;${isCompleted ? ' text-decoration: line-through; text-decoration-color: var(--t-muted2);' : ''}">${escapeHtml(task.title)}</div>
-        <div class="d-flex ai-center fwrap-wrap c-muted" style="gap: 0.25rem 0.75rem; font-size: 0.75rem; margin-top: 0.15rem;">
-          <span class="fwt-600" style="color: ${colors.gradient};">${escapeHtml(categoryLabel)}</span>
-          <span class="d-inline-flex ai-center gap-0_25rem"><i class="w-12px h-12px" data-lucide="repeat"></i>${escapeHtml(repeatLabel)}</span>
-          <span class="d-inline-flex ai-center gap-0_25rem"><i class="w-12px h-12px" data-lucide="calendar"></i>${escapeHtml(dateRange)}</span>
+    <div class="recurring-task-row recurring-edit-target lc-row${isCompleted ? ' is-done' : ''}" data-task-id="${id}" title="눌러서 수정" style="--lc-color: ${color};">
+      <div class="lc-row-main">
+        <div class="lc-title">${escapeHtml(task.title)}</div>
+        <div class="lc-row-meta">
+          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(categoryLabel)}</span>
+          <span class="lc-meta-item"><i data-lucide="repeat"></i>${escapeHtml(repeatLabel)}</span>
+          <span class="lc-meta-item"><i data-lucide="calendar"></i>${escapeHtml(dateRange)}</span>
         </div>
       </div>
-      <div class="d-flex ai-center gap-0_25rem fs-0">
+      <div class="lc-row-side">
         ${actions}
-        <button class="delete-recurring-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem fs-0" data-task-id="${id}" title="삭제" aria-label="삭제">
-          <i class="w-16px h-16px" data-lucide="trash-2"></i>
+        <button class="delete-recurring-btn lc-icon-btn is-danger" data-task-id="${id}" title="삭제" aria-label="삭제">
+          <i data-lucide="trash-2"></i>
         </button>
       </div>
     </div>
@@ -414,57 +393,38 @@ function renderRecurringTaskRow(task, isCompleted) {
 }
 
 function renderRecurringTaskCard(task, isCompleted = false) {
-  const { categoryLabel, colors, icon, repeatLabel, dateRange } = getRecurringDisplay(task);
+  const { categoryLabel, color, icon, repeatLabel, dateRange } = getRecurringDisplay(task);
   const id = escapeHtml(task.id);
 
   // 진행중: 「오늘 할일 등록하기」 + 「완료」 / 완료: 「다시 진행」
   const footerButtons = isCompleted
-    ? `<button class="reactivate-recurring-btn w-100pct p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s" data-task-id="${id}" style="border: 2px solid var(--t-line2); background: var(--t-surface); color: var(--t-text);">
-          <i class="w-18px h-18px mr-0_5rem" data-lucide="rotate-ccw"></i>
-          다시 진행
-        </button>`
-    : `<div class="d-flex gap-0_5rem">
-          <button class="register-recurring-todos-btn fx-1 p-0_75rem bg-accent c-white bd-none br-8px fwt-600 cur-pointer sh-0-2px-8px-rgba42_38_34_0_15 tr-transform-0_2s_box-shadow-0_2s hover-lift-sm" data-task-id="${id}">
-            <i class="w-18px h-18px mr-0_5rem" data-lucide="calendar-check"></i>
-            오늘 할일 등록하기
-          </button>
-          <button class="complete-recurring-btn p-0_75rem br-8px fwt-600 cur-pointer tr-all-0_2s fs-0" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음" style="border: 2px solid var(--t-success); background: var(--t-surface); color: var(--t-success);">
-            <i class="w-18px h-18px mr-0_25rem" data-lucide="check"></i>
-            완료
-          </button>
-        </div>`;
+    ? `<button class="reactivate-recurring-btn lc-btn is-main" data-task-id="${id}">
+         <i data-lucide="rotate-ccw"></i>다시 진행
+       </button>`
+    : `<button class="register-recurring-todos-btn lc-btn is-main" data-task-id="${id}">
+         <i data-lucide="calendar-check"></i>오늘 할일 등록하기
+       </button>
+       <button class="complete-recurring-btn lc-btn is-ok" data-task-id="${id}" title="완료 — 더 이상 반복하지 않음">
+         <i data-lucide="check"></i>완료
+       </button>`;
 
   return `
-    <div class="recurring-task-card recurring-edit-target br-12px p-1rem tr-all-0_2s sh-0-2px-8px-rgba42_38_34_0_08 d-flex fd-column cur-pointer" data-task-id="${id}" title="눌러서 수정" style="background: ${colors.bg}; border: 2px solid ${colors.border};${isCompleted ? ' opacity: 0.85;' : ''}">
-      <div class="d-flex ai-start gap-0_75rem mb-0_75rem">
-        <div class="w-36px h-36px br-10px d-flex ai-center jc-center fs-0" style="background: ${colors.gradient};">
-          <i class="w-20px h-20px c-white" data-lucide="${icon}"></i>
-        </div>
+    <div class="recurring-task-card recurring-edit-target lc-card${isCompleted ? ' is-done' : ''}" data-task-id="${id}" title="눌러서 수정" style="--lc-color: ${color};">
+      <div class="lc-head">
         <div class="fx-1 minw-0">
-          <h4 class="c-text fz-1rem fwt-600 m-0-0-0_5rem-0 lh-1_4 wb-break-word"${isCompleted ? ' style="text-decoration: line-through; text-decoration-color: var(--t-muted2);"' : ''}>${escapeHtml(task.title)}</h4>
-          <div class="d-flex ai-center gap-0_5rem fwrap-wrap">
-            <span class="fz-0_75rem p-0_125rem-0_5rem c-white br-999px fwt-500" style="background: ${colors.gradient};">${escapeHtml(categoryLabel)}</span>
-            ${isCompleted ? '<span class="fz-0_75rem p-0_125rem-0_5rem br-999px fwt-600" style="background: var(--t-success); color: var(--t-on-accent);">완료</span>' : ''}
-          </div>
+          <span class="lc-area"><i data-lucide="${icon}"></i>${escapeHtml(categoryLabel)}</span>
+          <h4 class="lc-title">${escapeHtml(task.title)}</h4>
         </div>
-        <button class="delete-recurring-btn bg-transparent bd-none c-danger cur-pointer p-0_25rem fs-0" data-task-id="${id}" title="삭제" aria-label="삭제">
-          <i class="w-16px h-16px" data-lucide="trash-2"></i>
+        ${isCompleted ? '<span class="lc-badge">완료</span>' : ''}
+        <button class="delete-recurring-btn lc-icon-btn is-danger" data-task-id="${id}" title="삭제" aria-label="삭제">
+          <i data-lucide="trash-2"></i>
         </button>
       </div>
-      
-      <div class="mt-auto pt-0_75rem" style="border-top: 1px dashed ${colors.border};">
-        <div class="mb-0_75rem">
-          <div class="fz-0_75rem c-muted mb-0_25rem d-flex ai-center gap-0_25rem">
-            <i class="w-12px h-12px" data-lucide="repeat"></i>
-            <span>${escapeHtml(repeatLabel)}</span>
-          </div>
-          <div class="fz-0_75rem c-muted d-flex ai-center gap-0_25rem">
-            <i class="w-12px h-12px" data-lucide="calendar"></i>
-            <span>${escapeHtml(dateRange)}</span>
-          </div>
-        </div>
-        ${footerButtons}
+      <div class="lc-meta">
+        <span class="lc-meta-item"><i data-lucide="repeat"></i>${escapeHtml(repeatLabel)}</span>
+        <span class="lc-meta-item"><i data-lucide="calendar"></i>${escapeHtml(dateRange)}</span>
       </div>
+      <div class="lc-foot">${footerButtons}</div>
     </div>
   `;
 }
