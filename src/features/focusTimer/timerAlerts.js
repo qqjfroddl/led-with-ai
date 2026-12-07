@@ -3,7 +3,7 @@
 //   브라우저는 사용자 동작 없이 소리를 못 낸다 → 시작 버튼을 누를 때 unlockAudio()로 미리 깨워 둔다.
 // 진동: navigator.vibrate가 있을 때만 (iOS 사파리는 없다).
 // 탭 제목: 다른 탭을 보고 있어도 알 수 있게 깜빡인다. 화면으로 돌아오거나 답하면 멈춘다.
-// 시스템 알림: 권한이 이미 granted일 때만 띄운다. 권한은 여기서 묻지 않는다 — 알림 권한 요청은 3단계(알림 기능)의 몫.
+// 시스템 알림: 타이머를 시작할 때(사용자 동작) 권한을 묻고, 끝나면 닫을 때까지 남는 알림을 띄운다(2026-12-08).
 
 let ctx = null;
 
@@ -174,15 +174,70 @@ export function stopBlink() {
   baseTitle = null;
 }
 
-/** 권한이 이미 있을 때만, 그리고 사용자가 이 화면을 안 보고 있을 때만 시스템 알림 */
+/** 화면 알림 권한 상태: granted | denied | default | unsupported */
+export function notifyPermission() {
+  try { return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission; } catch { return 'unsupported'; }
+}
+
+/**
+ * 화면 알림 권한을 묻는다 — 반드시 사용자 동작(클릭) 안에서 부른다. 이미 정해졌으면 묻지 않는다.
+ * 2026-12-08 소장님 「무음으로 했을 때, 다른 작업을 하더라도 팝업이 보이게」 — 예전엔 묻는 곳이 없어 알림이 한 번도 안 떴다.
+ */
+export function askNotifyPermission() {
+  if (notifyPermission() !== 'default') return Promise.resolve(notifyPermission());
+  try {
+    const r = Notification.requestPermission();
+    return r && typeof r.then === 'function' ? r.catch(() => notifyPermission()) : Promise.resolve(notifyPermission());
+  } catch { return Promise.resolve(notifyPermission()); }
+}
+
+/**
+ * 권한이 있을 때만, 그리고 사용자가 이 화면을 안 보고 있을 때만 시스템 알림.
+ * requireInteraction: 사용자가 닫거나 누를 때까지 화면에 남는다(무음이어도 놓치지 않게).
+ * 서비스 워커가 있으면 그걸로 띄운다 — 안드로이드 크롬은 페이지의 new Notification을 막는다.
+ */
 export function notifyIfGranted(title, body) {
   try {
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+    if (notifyPermission() !== 'granted') return false;
     if (document.visibilityState === 'visible' && document.hasFocus()) return false;
-    const n = new Notification(title, { body, tag: 'led-focus-timer', renotify: true });
-    n.onclick = () => { window.focus(); n.close(); };
+    const opts = {
+      body, tag: 'led-focus-timer', renotify: true, requireInteraction: true, lang: 'ko',
+      icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: '/#/today' },
+    };
+    const page = () => {
+      const n = new Notification(title, opts);
+      n.onclick = () => { window.focus(); n.close(); };
+    };
+    const sw = navigator.serviceWorker;
+    if (sw?.getRegistration) {
+      sw.getRegistration('/')
+        .then((reg) => (reg ? reg.showNotification(title, opts) : page()))
+        .catch(() => { try { page(); } catch { /* 알림 없이 계속 */ } });
+    } else page();
     return true;
   } catch {
-    return false; // 안드로이드 크롬은 페이지에서 new Notification을 막는다(서비스워커 필요) — 3단계에서 다룬다
+    return false;
+  }
+}
+
+/**
+ * delayMs 뒤에 cb를 부른다 — 소리 없는 오디오 노드가 끝나는 이벤트로 깨운다.
+ * 다른 탭·다른 앱을 보는 동안 setTimeout은 1분 단위로 늦어지지만 오디오 시계는 제때 간다.
+ * 소리를 꺼(크기 0) 둔 경우에도 알림이 제때 뜨게 하려는 것. 못 걸면 null(화면 시계로 처리).
+ */
+export function scheduleWake(delayMs, cb) {
+  try {
+    if (!ctx || ctx.state !== 'running') return null;
+    const src = ctx.createConstantSource ? ctx.createConstantSource() : ctx.createOscillator();
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    src.connect(mute).connect(ctx.destination);
+    let live = true;
+    src.onended = () => { if (live) { live = false; try { mute.disconnect(); } catch { /* 끊김 */ } cb(); } };
+    src.start();
+    src.stop(ctx.currentTime + Math.max(0, delayMs) / 1000 + 0.05);
+    return () => { live = false; try { src.stop(); } catch { /* 이미 끝남 */ } try { mute.disconnect(); } catch { /* 끊김 */ } };
+  } catch {
+    return null;
   }
 }

@@ -14,6 +14,7 @@ import {
 import { createLocalStore } from './timerStore.js';
 import {
   unlockAudio, audioReady, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted,
+  notifyPermission, askNotifyPermission, scheduleWake,
 } from './timerAlerts.js';
 import { confirmDialog } from '../../utils/confirm.js';
 import { toast } from '../../utils/toast.js';
@@ -69,6 +70,7 @@ export function initFocusTimer(o = {}) {
     floatEl: null,
     tickHandle: null,
     cancelBeep: null,
+    cancelWake: null,  // 끝나는 순간 화면을 깨우는 오디오 노드(백그라운드에서도 알림이 제때 뜨게)
     ring: null,        // 지금 울리는 소리(반복이면 30초) 멈춤 함수
     soundOpen: false,  // 소리 설정 창
     popEl: null,       // ▶ 시간 고르기 팝업
@@ -181,6 +183,7 @@ export function destroy() {
   if (!S) return;
   clearTimeout(S.tickHandle);
   S.cancelBeep?.();
+  S.cancelWake?.();
   stopBlink();
   for (const w of [...S.widgets]) unmountWidget(w);
   S.floatEl?.remove();
@@ -202,6 +205,8 @@ function begin(target, minutes) {
   // 사용자 동작(클릭) 안에서 깨워 둬야 끝날 때 소리가 난다. 깨어나는 건 비동기라, 깨어난 뒤 끝날 소리를 오디오 시계에 다시 예약한다 —
   // 그래야 다른 탭·다른 메뉴로 가서 화면 타이머가 늦게 돌아도 제때 울린다(2026-12-02 소장님 「다른 사이트에 있어도 알람이 들리게」).
   unlockAudio().then((ok) => { if (ok && S?.run?.status === 'running' && !S.cancelBeep?.scheduled) scheduleBeep(); });
+  // 화면 알림 허용을 처음 한 번 묻는다 — 클릭 안에서 불러야 브라우저가 묻는 창을 띄운다(2026-12-08 소장님 「무음일 때도 팝업으로 확인」)
+  if (notifyAlsoOn()) askNotifyPermission().then(() => { if (S?.soundOpen) rerenderAll(); });
   stopBlink();
   stopRing();
   closePop();
@@ -389,9 +394,14 @@ function soundNoticeHtml({ small = false } = {}) {
 function scheduleBeep() {
   S.cancelBeep?.();
   S.cancelBeep = null;
+  S.cancelWake?.();
+  S.cancelWake = null;
   const run = S.run;
-  if (!run || run.status !== 'running' || !soundOn()) return;
+  if (!run || run.status !== 'running') return;
   const delay = remainingMs(run, S.now());
+  // 소리와 상관없이 끝나는 순간 화면을 깨운다 — 그래야 무음이어도 알림·제목 깜빡임이 1분 늦지 않는다
+  S.cancelWake = scheduleWake(delay + 30, () => { if (S) { S.cancelWake = null; tick(); } });
+  if (!soundOn()) return;
   S.cancelBeep = scheduleRingIn(delay, getSound());
 }
 
@@ -415,6 +425,24 @@ function soundOn() {
   return getSound().volume > 0;
 }
 
+/** 화면 알림을 띄울까 (기본 켬 — 브라우저가 허용했을 때만 실제로 뜬다) */
+function notifyAlsoOn() {
+  return S?.store.getPref?.('notifyAlso') !== false;
+}
+
+/** 소리 설정 창의 화면 알림 줄 — 브라우저 허용 상태에 따라 안내가 다르다 */
+function notifyRowHtml() {
+  const perm = notifyPermission();
+  if (perm === 'unsupported') return '';
+  const on = notifyAlsoOn() && perm === 'granted';
+  const hint = perm === 'denied'
+    ? '브라우저가 알림을 막고 있어요 · 주소창 왼쪽 아이콘 › 알림 › 허용'
+    : perm === 'default' && notifyAlsoOn()
+      ? '눌러서 브라우저 알림을 허용해 주세요'
+      : '다른 창을 보고 있어도 끝나면 닫을 때까지 알림이 남아요';
+  return `<button type="button" class="ft-check" role="switch" aria-checked="${on}" data-ft-act="snotify"${perm === 'denied' ? ' aria-disabled="true"' : ''}><span class="ft-switch" aria-hidden="true"></span>화면 알림 띄우기 <small>${hint}</small></button>`;
+}
+
 /** 폰 알림도 보낼까 (기본 켬 — 폰 알림을 켠 기기에만 간다) */
 export function pushAlsoOn() {
   return S?.store.getPref?.('pushAlso') !== false;
@@ -429,7 +457,7 @@ function signalDone(done, { beepScheduled }) {
   if (getSound().repeat) setTimeout(() => { if (S && S.run?.status === 'done') rerenderAll(); }, REPEAT_MAX_MS + 1500);
   vibrate();
   blinkTitle(`⏰ ${label}`);
-  notifyIfGranted(label, done.target ? '다 끝났으면 체크해 주세요.' : '잠깐 쉬고 다음 일로 넘어가세요.');
+  if (notifyAlsoOn()) notifyIfGranted(label, done.target ? '다 끝났으면 체크해 주세요.' : '잠깐 쉬고 다음 일로 넘어가세요.');
 }
 
 // ───────────────────────── 그리기 ─────────────────────────
@@ -533,7 +561,7 @@ function footHtml() {
     </div>${S.soundOpen ? soundHtml() : ''}`;
 }
 
-/** 🔊 소리 설정 창: 종류(누르면 미리 듣기)·크기·한 번/반복·폰 알림 (2026-11-30 소장님 피드백 1) */
+/** 🔊 소리 설정 창: 종류(누르면 미리 듣기)·크기·한 번/반복·화면 알림·폰 알림 (2026-11-30 소장님 피드백 1) */
 function soundHtml() {
   const s = getSound();
   const push = pushAlsoOn();
@@ -547,6 +575,7 @@ function soundHtml() {
         <button type="button" class="ft-chip" data-ft-act="srep" data-v="0" aria-pressed="${!s.repeat}">한 번만</button>
         <button type="button" class="ft-chip" data-ft-act="srep" data-v="1" aria-pressed="${s.repeat}">누를 때까지 반복 (최대 30초)</button>
       </div>
+      ${notifyRowHtml()}
       <button type="button" class="ft-check" role="switch" aria-checked="${push}" data-ft-act="spush"><span class="ft-switch" aria-hidden="true"></span>폰 알림도 보내기 <small>꾸미기 › 폰 알림을 켠 기기로</small></button>
       <button type="button" class="ft-btn ft-ghost ft-sm" data-ft-act="sclose">닫기</button>
     </div>`;
@@ -691,7 +720,14 @@ function onWidgetClick(e) {
     stopRing(); S.ring = preview(next);
     rerenderAll(); refocus(b, `[data-ft-act="stype"][data-v="${b.dataset.v}"]`);
   } else if (act === 'srep') { setSound({ repeat: b.dataset.v === '1' }); rerenderAll(); refocus(b, `[data-ft-act="srep"][data-v="${b.dataset.v}"]`); }
-  else if (act === 'spush') {
+  else if (act === 'snotify') {
+    const perm = notifyPermission();
+    if (perm === 'denied') return;
+    // 꺼져 있거나 아직 허용 전이면 켜면서 묻고, 켜져 있으면 끈다
+    if (notifyAlsoOn() && perm === 'granted') S.store.setPref?.('notifyAlso', false);
+    else { S.store.setPref?.('notifyAlso', true); askNotifyPermission().then(() => { if (S) rerenderAll(); }); }
+    rerenderAll(); refocus(b, '[data-ft-act="snotify"]');
+  } else if (act === 'spush') {
     S.store.setPref?.('pushAlso', !pushAlsoOn());
     try { S.onRunChange(S.run && S.run.status === 'running' ? S.run : null); } catch { /* 알림 예약 실패는 타이머와 무관 */ }
     rerenderAll(); refocus(b, '[data-ft-act="spush"]');
