@@ -110,12 +110,69 @@ test('DB가 비어 있으면 이 기기 타이머를 올린다', async () => {
 
 test('같은 타이머가 두 기기에서 끝나도 집중 시간은 한 번만 쌓인다', async () => {
   const { server, A, B, sA, sB } = await pair();
-  const sB2 = sB; // B 화면 합계는 다시 그리기(onLoad)로 바로잡힌다
+  const sB2 = sB; // B는 「이미 기록됨」을 받으면 그날을 DB에서 다시 읽는다
   on(A, () => sA.addSpent('focus', 'free', '2026-11-30', 25, 'ft-9'));
   await tick();
   const before = on(B, () => sB2.addSpent('focus', 'free', '2026-11-30', 25, 'ft-9'));
   assert.equal(before, 25);
   await tick();
   assert.equal(server.db.sessions.filter((r) => r.run_id === 'ft-9').length, 1);
-  assert.equal(on(B, () => sB2.getSpent('focus', 'free', '2026-11-30')), 0, 'B 화면 합계에서도 뺀다');
+  // 2026-12-08 수정: 예전엔 B 화면에서 빼서 0이 됐다(A의 줄은 B 캐시에 없어 방금 한 시간이 사라짐 = 소장님 「누락」)
+  assert.equal(on(B, () => sB2.getSpent('focus', 'free', '2026-11-30')), 25, 'B 화면에 DB 값(한 번)이 남는다');
+});
+
+// ── 2026-12-08 소장님 「종종 누락」 — 쌓인 집중 시간도 기기 사이에서 바로 맞춘다 ──
+async function pairWithLoad() {
+  const server = makeServer();
+  const A = device(), B = device();
+  const loads = { A: 0, B: 0 };
+  const sA = on(A, () => createDbStore({ supabase: server.client(), userId: 'u1', local: A.local, autoSync: false, today: () => '2026-11-30', onLoad: () => loads.A++ }));
+  const sB = on(B, () => createDbStore({ supabase: server.client(), userId: 'u1', local: B.local, autoSync: false, today: () => '2026-11-30', onLoad: () => loads.B++ }));
+  await on(A, () => sA.ready()); await on(B, () => sB.ready());
+  return { server, A, B, sA, sB, loads };
+}
+
+test('폰(A)에서 끝난 집중 시간이 다음 동기화(15초) 때 대시보드(B)에 보인다', async () => {
+  const { A, B, sA, sB, loads } = await pairWithLoad();
+  on(A, () => sA.addSpent('todo', 'baxter', '2026-11-30', 25, 'ft-10')); await tick();
+  assert.equal(on(B, () => sB.getSpent('todo', 'baxter', '2026-11-30')), 0); // 아직 안 받음
+  const before = loads.B;
+  await on(B, () => sB.syncRunning());
+  assert.equal(on(B, () => sB.getSpent('todo', 'baxter', '2026-11-30')), 25);
+  assert.equal(loads.B, before + 1); // 배지를 다시 그리게 알림
+  await on(B, () => sB.syncRunning()); // 바뀐 게 없으면 다시 그리지 않는다
+  assert.equal(loads.B, before + 1);
+});
+
+test('같은 타이머가 두 기기에서 끝나도 늦은 쪽 화면에서 시간이 사라지지 않는다(한 번만 셈)', async () => {
+  const { server, A, B, sA, sB } = await pairWithLoad();
+  on(A, () => sA.addSpent('todo', 'baxter', '2026-11-30', 25, 'ft-11')); await tick();
+  on(B, () => sB.addSpent('todo', 'baxter', '2026-11-30', 25, 'ft-11')); await tick(); await tick();
+  assert.equal(server.db.sessions.length, 1);
+  assert.equal(on(B, () => sB.getSpent('todo', 'baxter', '2026-11-30')), 25); // 예전엔 0으로 사라졌다
+  assert.equal(on(A, () => sA.getSpent('todo', 'baxter', '2026-11-30')), 25);
+});
+
+test('보낼 것을 다시 보내는 사이 새로 실패한 기록을 지우지 않는다', async () => {
+  const server = makeServer();
+  const A = device();
+  const base = server.client();
+  let fail = true;
+  const flaky = { from: (t) => {
+    const q = base.from(t);
+    const ins = q.insert;
+    q.insert = (row) => { if (fail && t === 'focus_sessions') { const api = { then: (res) => Promise.resolve({ data: null, error: { code: '500', message: '네트워크' } }).then(res) }; return api; } return ins(row); };
+    return q;
+  } };
+  const s = on(A, () => createDbStore({ supabase: flaky, userId: 'u1', local: A.local, autoSync: false, today: () => '2026-11-30' }));
+  await on(A, () => s.ready());
+  on(A, () => s.addSpent('todo', 't1', '2026-11-30', 10, 'r1')); await tick();
+  assert.equal(JSON.parse(A.storage.getItem('led-focus-pending')).length, 1);
+  fail = false;
+  const sync = on(A, () => s.syncRunning()); // 보낼 것 다시 보내기 시작
+  fail = true;
+  on(A, () => s.addSpent('todo', 't2', '2026-11-30', 15, 'r2')); // 그 사이 새 기록 실패
+  await sync; await tick();
+  const left = JSON.parse(A.storage.getItem('led-focus-pending'));
+  assert.ok(left.some((r) => r.run_id === 'r2'), '새로 실패한 기록이 남아 있어야 한다');
 });

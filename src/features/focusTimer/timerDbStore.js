@@ -3,6 +3,9 @@
 // - 진행 중 타이머(2026-11-30 소장님 결정): 기기 저장을 정본으로 즉시 답하고, DB focus_running(사용자당 1줄)에
 //   같이 올린다. 다른 기기(폰·PC·박소장 대시보드)가 바꾼 것은 화면이 보일 때·돌아올 때·15초마다 받아 온다
 // - 같은 타이머 한 번이 두 기기에서 동시에 끝나도 run_id로 한 줄만 남는다(DB 고유 색인)
+// - 쌓인 집중 시간도 15초마다 오늘 것을 다시 받는다(2026-12-08 소장님 「종종 누락」) — 폰에서 끝난 타이머가
+//   대시보드에 바로 보이게. 「이미 기록됨」을 받으면 빼지 않고 DB에서 그날을 다시 읽는다(빼면 상대 기기 줄이
+//   아직 캐시에 없어 방금 한 시간이 화면에서 사라졌다)
 // - 테이블이 없거나(마이그레이션 전) 저장이 실패하면 기기에 「보낼 것」으로 모아 두고 다음 ready()에 다시 보낸다
 import { createLocalStore } from './timerStore.js';
 
@@ -40,7 +43,11 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
   let syncing = null;
   let synced = false;   // 처음 한 번 DB와 맞췄다 — 그 전에는 올리지 않는다(이 기기의 묵은 타이머가 다른 기기 것을 덮지 않게)
   let held = false;     // 맞추기 전에 이 기기에서 바뀐 것이 있다
+  let sending = 0;      // 집중 시간 보내는 중 — 이 사이에 받은 값은 쓰지 않는다
+  let sendSeq = 0;
+  let loadedOnce = false;
   const unbind = [];
+  const todayStr = () => today?.() || new Date().toISOString().slice(0, 10);
 
   const bump = (date, key, min) => {
     if (!cache.has(date)) cache.set(date, new Map());
@@ -63,9 +70,47 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
   async function flushPending() {
     const list = readPending();
     if (!list.length) return;
-    const left = [];
-    for (const row of list) { try { await send(row); } catch { left.push(row); } }
-    writePending(left);
+    const sent = new Map(); // 같은 내용 줄이 둘일 수 있어 개수로 센다
+    sending++; sendSeq++; // 보내는 사이 다시 읽으면 DB 줄과 보낼 것이 겹쳐 두 번 세어진다
+    try {
+      for (const row of list) {
+        try { await send(row); const k = JSON.stringify(row); sent.set(k, (sent.get(k) || 0) + 1); } catch { /* 남겨 둔다 */ }
+      }
+      // 보내는 사이 새로 쌓인 「보낼 것」을 지우지 않게, 지금 목록에서 보낸 것만 뺀다
+      writePending(readPending().filter((r) => {
+        const k = JSON.stringify(r);
+        const n = sent.get(k) || 0;
+        if (!n) return true;
+        sent.set(k, n - 1);
+        return false;
+      }));
+    } finally { sending--; sendSeq++; }
+  }
+
+  /** fromDay(포함) 이후 집중 기록을 DB에서 다시 읽어 그 날짜들의 캐시를 바꾼다. 보내는 중이면 건너뛴다 */
+  async function loadSessions(fromDay) {
+    if (!dbOk) return false;
+    const seq = sendSeq;
+    const { data, error } = await supabase.from('focus_sessions').select('kind, item_id, day, minutes')
+      .eq('user_id', userId).gte('day', fromDay);
+    if (error) { if (isNotMigrated(error)) dbOk = false; throw error; }
+    if (seq !== sendSeq || sending > 0) return false; // 받는 사이에 이 기기가 보냈다 — 다음에 다시
+    const before = sig(fromDay);
+    for (const d of [...cache.keys()]) if (d >= fromDay) cache.delete(d);
+    for (const r of data || []) bump(r.day, keyOf(kindFromDb(r.kind), r.item_id || 'free'), r.minutes);
+    // 아직 못 보낸 것도 화면 합계에 넣는다
+    for (const r of readPending()) if (r.day >= fromDay) bump(r.day, keyOf(kindFromDb(r.kind), r.item_id || 'free'), r.minutes);
+    return sig(fromDay) !== before;
+  }
+  function sig(fromDay) {
+    const out = [];
+    for (const [d, m] of cache) if (d >= fromDay) for (const [k, v] of m) out.push(`${d}|${k}|${v}`);
+    return out.sort().join(',');
+  }
+  async function refreshToday() {
+    if (!loadedOnce || !dbOk) return;
+    if (readPending().length) await flushPending().catch(() => {});
+    if (await loadSessions(todayStr()).catch(() => false)) onLoad?.();
   }
 
   // ── 진행 중 타이머 잇기 ──
@@ -116,7 +161,7 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
   }
 
   function syncRunning() {
-    syncing ??= pullRunning().catch(() => {}).finally(() => { syncing = null; });
+    syncing ??= Promise.all([pullRunning().catch(() => {}), refreshToday()]).finally(() => { syncing = null; });
     return syncing;
   }
 
@@ -140,13 +185,14 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
       from.setUTCDate(from.getUTCDate() - daysBack);
       // 진행 중 타이머는 집중 기록과 따로 — 한쪽 표가 없어도 다른 쪽은 동작한다
       const running = syncRunning().then(startAutoSync);
-      const { data, error } = await supabase.from('focus_sessions').select('kind, item_id, day, minutes')
-        .eq('user_id', userId).gte('day', from.toISOString().slice(0, 10));
-      if (error) { dbOk = !isNotMigrated(error) && dbOk; await running; if (!dbOk) return; throw error; }
-      cache.clear();
-      for (const r of data || []) bump(r.day, keyOf(kindFromDb(r.kind), r.item_id || 'free'), r.minutes);
-      // 아직 못 보낸 것도 화면 합계에 넣고, 다시 보내 본다
-      for (const r of readPending()) bump(r.day, keyOf(kindFromDb(r.kind), r.item_id || 'free'), r.minutes);
+      try {
+        await loadSessions(from.toISOString().slice(0, 10));
+      } catch (e) {
+        await running;
+        if (!dbOk) return;
+        throw e;
+      }
+      loadedOnce = true;
       flushPending().catch(() => {});
       await running;
       onLoad?.(); // 화면의 ⏱ 배지를 DB 값으로 다시 그리게
@@ -158,11 +204,13 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
       const total = bump(date, key, minutes);
       const row = { user_id: userId, kind: kindToDb(kind), item_id: kindToDb(kind) === 'free' ? null : String(id), day: date, minutes, started_at: null };
       if (runId) row.run_id = String(runId);
+      sending++; sendSeq++;
       send(row).then((r) => {
+        sending--;
         if (r !== 'duplicate') return;
-        bump(date, key, -minutes); // 이미 다른 기기가 쌓았다 — 화면 합계에서 뺀다
-        onLoad?.();
-      }).catch(() => writePending([...readPending(), row]));
+        // 이미 다른 기기가 쌓았다 — 그 줄은 이 캐시에 없을 수 있으니 빼지 말고 그날을 DB에서 다시 읽는다
+        loadSessions(date).then((changed) => { if (changed) onLoad?.(); }).catch(() => {});
+      }).catch(() => { sending--; writePending([...readPending(), row]); });
       return total;
     },
     getSpent(kind, id, date) {
