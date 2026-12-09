@@ -12,3 +12,13 @@ export function topDisplayOrder(existingOrders = []) {
   if (orders.length === 0) return 0;
   return Math.min(...orders) - ORDER_STEP;
 }
+
+/**
+ * 여러 개를 한꺼번에 맨 위에 넣을 때의 순서값들.
+ * 넣는 순서(예: 캘린더 시간순)를 그대로 지키면서 기존 할일 전부보다 앞에 선다.
+ * 예) 기존 최소 10, 3개 → [-20, -10, 0]
+ */
+export function topDisplayOrders(existingOrders = [], count = 0) {
+  const top = topDisplayOrder(existingOrders);
+  return Array.from({ length: count }, (_, i) => top - (count - 1 - i) * ORDER_STEP);
+}

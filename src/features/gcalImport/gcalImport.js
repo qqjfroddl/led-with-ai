@@ -6,6 +6,7 @@ import './gcalImport.css';
 import { supabase } from '../../config/supabase.js';
 import { isNotMigrated } from '../../services/lifeBlocksRepo.js';
 import { toast } from '../../utils/toast.js';
+import { topDisplayOrders } from '../../utils/todoOrder.js';
 
 export const FEED_URL_RE = /^https:\/\/calendar\.google\.com\/calendar\/ical\/[^\s]+\.ics$/;
 const CATS = [['work', 'Work'], ['job', 'Job'], ['self_dev', 'Growth'], ['personal', 'Personal']];
@@ -128,8 +129,14 @@ export async function openGcalImport({ userId, date, onImported }) {
       const category = el.querySelector('[data-gi-cat]').value;
       btn.disabled = true;
       let added = 0;
-      for (const ev of picked) {
-        const row = { user_id: userId, date, category, title: ev.title, is_done: false, calendar_event_key: ev.key, ...(ev.allDay ? {} : { due_time: ev.start }) };
+      // 가져온 일정은 같은 날짜·영역의 맨 위에, 캘린더 순서 그대로 쌓는다 (2026-12-10 소장님 지시 — 새 할일 추가와 같은 규칙)
+      const { data: siblings, error: orderError } = await supabase.from('todos').select('display_order')
+        .eq('user_id', userId).eq('date', date).eq('category', category).is('deleted_at', null)
+        .not('display_order', 'is', null).order('display_order', { ascending: true }).limit(1);
+      if (orderError) console.error('[gcal] 순서값 읽기 실패 — 맨 아래로 들어갑니다', orderError);
+      const orders = orderError ? [] : topDisplayOrders((siblings || []).map((r) => r.display_order), picked.length);
+      for (const [i, ev] of picked.entries()) {
+        const row = { user_id: userId, date, category, title: ev.title, is_done: false, calendar_event_key: ev.key, ...(ev.allDay ? {} : { due_time: ev.start }), ...(orders.length ? { display_order: orders[i] } : {}) };
         const { error } = await supabase.from('todos').insert(row);
         if (!error) added++;
         else if (error.code !== '23505') { console.error('[gcal] 넣기 실패', error); toast('일부 일정을 넣지 못했습니다.'); }
