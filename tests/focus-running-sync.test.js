@@ -176,3 +176,33 @@ test('보낼 것을 다시 보내는 사이 새로 실패한 기록을 지우지
   const left = JSON.parse(A.storage.getItem('led-focus-pending'));
   assert.ok(left.some((r) => r.run_id === 'r2'), '새로 실패한 기록이 남아 있어야 한다');
 });
+
+// 2026-12-11 소장님 「완료·정지를 눌러도 알람이 몇 초 더 울린다」 — 다른 창이 울리는 동안은 1초 주기를 기다리지 않는다
+test('울리는 동안(watchRunning) 다른 기기에서 답하면 15초를 기다리지 않고 곧 받는다', async () => {
+  const { A, B, sA, sB, remote } = await pair();
+  on(A, () => sA.saveRunning(RUN('ft-w', 'done'))); await tick();
+  await on(B, () => sB.syncRunning());
+  const before = remote();
+  globalThis.localStorage = B.storage;
+  sB.watchRunning(500, 20); // B가 울리는 중
+  on(A, () => sA.clearRunning()); await tick(); // A에서 「다 끝났어요」
+  globalThis.localStorage = B.storage;
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(B.local.loadRunning(), null, 'B도 비워짐 → 위젯이 소리를 멈춘다');
+  assert.ok(remote() > before, 'B 위젯에 알림');
+  sB.unwatchRunning();
+});
+
+test('watchRunning은 울림 시간이 지나면 저절로 그친다', async () => {
+  const { server, sB, B } = await pair();
+  let pulls = 0;
+  const orig = server.db.running.get.bind(server.db.running);
+  server.db.running.get = (k) => { pulls++; return orig(k); };
+  globalThis.localStorage = B.storage;
+  sB.watchRunning(60, 10);
+  await new Promise((r) => setTimeout(r, 150));
+  const after = pulls;
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(after > 0, '울리는 동안은 받는다');
+  assert.equal(pulls, after, '지나면 더 받지 않는다');
+});

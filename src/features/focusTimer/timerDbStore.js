@@ -177,6 +177,27 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     unbind.push(() => clearInterval(h));
   }
 
+  // 알람이 울리는 동안만 1초마다 받는다(2026-12-11 소장님 「완료·정지를 눌러도 알람이 몇 초 더 울린다」).
+  // 다른 창·기기(대시보드·폰)에서 답하면 이 창 소리가 15초 주기를 기다리지 않고 멈추게. 화면이 가려져 있어도 받는다 —
+  // 소리는 가려진 창에서도 나기 때문이다. 울림 시간(한 번 ≈4초·반복 ≈32초)이 지나면 저절로 그친다
+  let watchTimer = null;
+  let watchUntil = 0;
+  function watchRunning(ms, everyMs = 1000) {
+    if (!runOk || !(ms > 0)) return;
+    watchUntil = Math.max(watchUntil, Date.now() + ms);
+    if (watchTimer) return;
+    watchTimer = setInterval(() => {
+      if (Date.now() >= watchUntil) { stopWatch(); return; }
+      pullRunning().catch(() => {});
+    }, everyMs);
+    watchTimer?.unref?.();
+  }
+  function stopWatch() {
+    if (watchTimer) clearInterval(watchTimer);
+    watchTimer = null;
+    watchUntil = 0;
+  }
+
   return {
     /** 최근 한 달 기록을 불러 캐시를 채운다. 테이블이 없으면 기기 저장으로 돌아간다 */
     async ready() {
@@ -229,7 +250,10 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     /** 위젯이 건다 — 다른 기기에서 바뀐 타이머가 이 기기 저장에 들어오면 부른다 */
     onRemoteRunning(fn) { remoteRunning = typeof fn === 'function' ? fn : null; },
     syncRunning,
-    dispose() { for (const f of unbind.splice(0)) f(); remoteRunning = null; },
+    watchRunning,
+    /** 이 창에서 답했다 — 더 받을 필요 없다 */
+    unwatchRunning: stopWatch,
+    dispose() { for (const f of unbind.splice(0)) f(); stopWatch(); remoteRunning = null; },
     prune: (d) => local.prune?.(d),
     getPref: (name) => local.getPref(name),
     setPref: (name, value) => local.setPref(name, value),

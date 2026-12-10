@@ -229,6 +229,7 @@ function setRun(run, { user = false } = {}) {
 /** 「소리 멈추기」 — 이 창은 바로 멈추고, 끝난 타이머에 hushed를 남겨 같은 타이머를 연 다른 창·기기도 멈추게 한다 */
 function hushAll() {
   stopRing();
+  S.store.unwatchRunning?.(); // 이 창에서 답했다 — 더 받을 필요 없다
   if (S.run?.status === 'done' && !S.run.hushed) {
     S.run = { ...S.run, hushed: true };
     S.store.saveRunning(S.run);
@@ -263,6 +264,15 @@ function finish({ live }) {
   rerenderAll();
   flashBadge(run.target);
   if (live) signalDone(done, { beepScheduled });
+  watchWhileRinging();
+}
+
+/** 이 창이 울리는 동안 다른 창·기기의 「다 끝났어요·닫기·소리 멈추기」를 1초마다 받는다(DB 저장소일 때만) */
+function watchWhileRinging() {
+  if (!S?.run || S.run.status !== 'done' || S.run.hushed || !soundOn()) return;
+  const span = (getSound().repeat ? REPEAT_MAX_MS : 2500) + 1500;
+  const left = S.run.endAt + span - S.now();
+  if (left > 0) S.store.watchRunning?.(left);
 }
 
 /** 중간 그만: 1분 이상 한 만큼만 쌓는다 */
@@ -309,6 +319,7 @@ function completeDone() {
 function dismissDone() {
   stopBlink();
   stopRing();
+  S.store.unwatchRunning?.();
   if (S.run?.status === 'done' && S.run.target) setPickTarget(S.run.target);
   setRun(null, { user: true });
 }
@@ -331,7 +342,7 @@ function loadFromStore({ signal }) {
   S.run = run;
   if (!run && saved) S.store.clearRunning(); // 깨진 값 정리(없던 것을 「비움」으로 올려 다른 기기 타이머를 지우지 않게)
   // 다른 창·기기에서 끝난 타이머를 닫았거나(run 없음·새 타이머) 「소리 멈추기」를 눌렀으면(hushed) 이 창 소리도 멈춘다(2026-12-01)
-  if (!run || run.status !== 'done' || run.hushed) stopRing();
+  if (!run || run.status !== 'done' || run.hushed) { stopRing(); S.store.unwatchRunning?.(); }
   // 다른 창에서 끝난 타이머 — 그 창이 울리는 동안 이 창에도 「소리 멈추기」를 보였다가, 반복 시간이 지나면 거둔다
   if (ringingElsewhere()) setTimeout(() => { if (S) rerenderAll(); }, Math.max(0, S.run.endAt + REPEAT_MAX_MS + 1600 - S.now()));
   scheduleBeep();
