@@ -103,9 +103,9 @@ export async function renderProjects() {
         <div class="d-flex gap-0_75rem ai-center fwrap-wrap">
           <input class="fx-1 minw-180px p-0_75rem-1rem bd-2px-solid-line br-10px fz-1rem tr-border-color-0_2s ol-none" type="text" id="project-name-input" placeholder="프로젝트 이름" onfocus="this.style.borderColor='var(--t-accent)'" onblur="this.style.borderColor='var(--t-line)'">
           <select class="p-0_75rem-1rem bd-2px-solid-line br-10px fz-0_95rem bg-surface cur-pointer minw-120px" id="project-category-input">
-            <option value="self_dev">자기계발</option>
-            <option value="relationship">가족/관계</option>
             <option value="work_finance">업무/재정</option>
+            <option value="relationship">가족/관계</option>
+            <option value="self_dev">자기계발</option>
           </select>
           <button class="p-0_75rem-1_5rem bg-accent c-white bd-none br-10px fz-1rem fwt-600 cur-pointer ws-nowrap sh-0-4px-12px-rgba42_38_34_0_15 tr-transform-0_2s_box-shadow-0_2s hover-lift" id="project-modal-save">
             <i class="w-18px h-18px mr-0_25rem va--3px" data-lucide="check"></i>
@@ -715,7 +715,7 @@ function setupProjectModalEvents(profile) {
     if (modal) modal.style.display = 'none';
     currentProjectId = null;
     if (nameInput) nameInput.value = '';
-    if (categoryInput) categoryInput.value = 'self_dev';
+    if (categoryInput) categoryInput.value = 'work_finance'; // 등록 기본값 = 맨 위 업무/재정(2026-12-10 소장님)
   };
 
   if (closeBtn) closeBtn.onclick = closeModal;
@@ -804,7 +804,7 @@ function setupProjectModalEvents(profile) {
       const titleEl = document.getElementById('project-modal-title');
       if (titleEl) titleEl.textContent = '프로젝트 추가';
       if (nameInput) nameInput.value = '';
-      if (categoryInput) categoryInput.value = 'self_dev';
+      if (categoryInput) categoryInput.value = 'work_finance'; // 등록 기본값 = 맨 위 업무/재정(2026-12-10 소장님)
     }
 
     if (window.lucide?.createIcons) window.lucide.createIcons();

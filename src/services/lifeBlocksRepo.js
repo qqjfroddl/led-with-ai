@@ -140,11 +140,15 @@ export async function closeGoal(userId, current, status, nextGoal) {
   }
 }
 
-/** 블록의 그달 계획 저장(빈 값이면 행을 지워 「쉬어 가는 블록」으로) */
+/**
+ * 블록의 그달 계획 저장(빈 값이면 「쉬어 가는 블록」으로).
+ * 비울 때 그 달 돌아보기(result_text)가 있으면 행은 남기고 계획 글만 비운다 — 성찰 글을 같이 지우지 않는다
+ */
 export async function savePlan(userId, { blockId, monthStart, planText }) {
   if (planText == null) {
-    return supabase.from('block_monthly_plans').delete()
-      .eq('user_id', userId).eq('block_id', blockId).eq('month_start', monthStart)
+    const match = (q) => q.eq('user_id', userId).eq('block_id', blockId).eq('month_start', monthStart);
+    await match(supabase.from('block_monthly_plans').update({ plan_text: null })).then(must('월 실천계획 비우기'));
+    return match(supabase.from('block_monthly_plans').delete()).is('result_text', null)
       .then(must('월 실천계획 비우기'));
   }
   return supabase.from('block_monthly_plans')
@@ -173,4 +177,20 @@ export async function loadPlanReads(userId, monthStart) {
 export async function addPlanRead(userId, monthStart, blockId) {
   const { error } = await supabase.from('plan_reads').insert({ user_id: userId, month: monthStart, block_id: blockId });
   if (error) throw error;
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 월간 성찰(돌아보기) — block_monthly_plans.result_text (2026-12-10 시안 C)
+/** 그 달 블록별 계획·돌아보기 행(지난달 「이어갈 것」·지난달 돌아보기용) */
+export async function loadMonthPlans(userId, monthStart) {
+  return supabase.from('block_monthly_plans').select('*').eq('user_id', userId).eq('month_start', monthStart)
+    .then(must('월 실천계획 불러오기')).then((d) => d || []);
+}
+
+/** 블록의 그 달 돌아보기 저장(null이면 비우기). 계획을 적은 달에만 쓰므로 행은 이미 있다 */
+export async function saveReview(userId, { blockId, monthStart, resultText }) {
+  const rows = await supabase.from('block_monthly_plans').update({ result_text: resultText })
+    .eq('user_id', userId).eq('block_id', blockId).eq('month_start', monthStart).select('id')
+    .then(must('돌아보기 저장'));
+  if (!rows?.length) throw new RepoError(new Error('그 달 계획 행이 없습니다'), '돌아보기 저장');
+  return rows[0];
 }

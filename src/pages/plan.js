@@ -19,8 +19,10 @@ import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
 import { blockMonthSummary, monthRoutines, monthEndOf, SLOT_LABEL, routineKey, routineLine } from '../utils/blockMonth.js';
 import { readsByBlock, readSummary, summaryLine, canCountRead } from '../utils/planReads.js';
+import { REVIEW_FIELDS, REVIEW_OPEN_DAY, parseReview, cleanReview, isReviewed, reviewRows, reviewProgress, carryLines, appendPlanLine, reviewView } from '../utils/monthReview.js';
 
 const INTRO_KEY = 'led-v2-intro-seen';
+const REVIEW_SKIP_KEY = (ms) => `led-v2-review-skip-${ms}`; // 「지난달 돌아보기」 권유를 건너뛴 달
 const DOMAIN_LABEL = Object.fromEntries(DOMAINS.map((d) => [d.key, d.label]));
 const CATEGORY_LABEL = { work: 'Work', job: 'Job', self_dev: 'Growth', personal: 'Personal' };
 
@@ -45,6 +47,10 @@ export async function renderPlan() {
     planEdit: null,          // 아래 「이번 달 실천계획」에서 바로 고치는 블록 id
     activity: null,          // 블록별 그 달 실적(blockMonthSummary) · 루틴 후보 · 루틴 연결
     reads: null,             // 이번 달 실천계획 블록별 되새김 줄 [{block_id, read_at}] (null = 표 없음·못 읽음)
+    prevPlans: [],           // 보고 있는 달의 지난달 계획·돌아보기 행(「이어갈 것」 붙이기·지난달 돌아보기)
+    review: { mode: 'none' }, // 돌아보기 카드 상태(reviewView) + plans·reads·activity
+    reviewEdit: null,        // 돌아보기를 쓰고 있는 블록 id
+    reviewForce: false,      // 접힌 달에 「미리 쓰기」를 눌렀다
     unlinkedOpen: false,     // 「블록에 안 걸린 것」 — 들어올 때마다 접힘, 이 화면 안에서는 펼친 상태 유지(2026-12-01 소장님)
     busy: false, notMigrated: false, loadError: null,
   };
@@ -54,7 +60,7 @@ export async function renderPlan() {
       <header class="plan-head">
         <div>
           <h1 class="plan-title">관심·목표 관리</h1>
-          <p class="plan-lead">내 관심 지도(9블록)에서 올해 목표, 이번 달 실천계획, 프로젝트·반복업무까지 한 화면에서 잇습니다.</p>
+          <p class="plan-lead">내 관심 지도(9블록)에서 올해 목표, 이번 달 실천계획, 월간 성찰까지 한 화면에서 잇습니다.</p>
         </div>
         <div class="plan-year" role="group" aria-label="연도 선택">
           <button type="button" class="plan-icon-btn" data-act="year" data-delta="-1" aria-label="이전 해">‹</button>
@@ -92,6 +98,8 @@ async function reload({ keepSelection = true } = {}) {
     S.taskCounts = await repo.loadOpenTaskCounts(S.profile.id, projectIds).catch(() => new Map());
     S.activity = await loadActivity().catch((e) => { console.warn('[plan] 실적', e); return null; });
     S.reads = await repo.loadPlanReads(S.profile.id, S.month).catch((e) => { console.warn('[plan] 되새김', e); return null; });
+    S.prevPlans = await repo.loadMonthPlans(S.profile.id, shiftMonth(S.month, -1)).catch((e) => { console.warn('[plan] 지난달 계획', e); return []; });
+    S.review = await loadReview().catch((e) => { console.warn('[plan] 돌아보기', e); return { mode: 'none' }; });
     S.legacyGoals = await loadLegacyGoals().catch(() => null);
     S.legacyPlan = await loadLegacyPlan().catch(() => null);
   } catch (e) {
@@ -106,13 +114,33 @@ async function reload({ keepSelection = true } = {}) {
 }
 
 /** 블록별 그 달 실적(A) — 걸린 루틴 실천일, 프로젝트 끝낸 할일, 반복업무 한 횟수 */
-async function loadActivity() {
-  const raw = await repo.loadMonthActivity(S.profile.id, { monthStart: S.month, monthEnd: monthEndOf(S.month) });
+async function loadActivity(month = S.month) {
+  const raw = await repo.loadMonthActivity(S.profile.id, { monthStart: month, monthEnd: monthEndOf(month) });
   const blocks = S.data.blocks.filter((b) => b.status === 'active');
-  const summary = blockMonthSummary({ ...raw, blocks, projects: S.data.projects, recurring: S.data.recurring, monthStart: S.month, today: S.today });
+  const summary = blockMonthSummary({ ...raw, blocks, projects: S.data.projects, recurring: S.data.recurring, monthStart: month, today: S.today });
   const linkOf = new Map(raw.settings.filter((x) => blocks.some((b) => b.id === x.block_id)).map((x) => [routineKey(x.slot, x.title), x.block_id]));
-  return { summary, routines: monthRoutines(raw.routines, S.month), linkOf };
+  return { summary, routines: monthRoutines(raw.routines, month), linkOf };
 }
+
+/** 돌아보기 카드 — 어느 달을 어떻게 보일지 정하고, 지난달이면 그 달 되새김·실적을 따로 읽는다 */
+async function loadReview() {
+  const blocks = activeBlocks();
+  const prevMonth = shiftMonth(S.month, -1);
+  const prev = reviewProgress(reviewRows(blocks, S.prevPlans, prevMonth));
+  let skipped = false;
+  try { skipped = localStorage.getItem(REVIEW_SKIP_KEY(prevMonth)) === '1'; } catch { /* 저장소 막힘 — 권유를 보인다 */ }
+  const view = reviewView({ today: S.today, viewMonth: S.month, prevPending: prev.done < prev.total, prevSkipped: skipped });
+  if (view.mode === 'none') return view;
+  if (view.month === S.month) return { ...view, plans: S.data.plans, reads: S.reads, activity: S.activity };
+  const [reads, activity] = await Promise.all([
+    repo.loadPlanReads(S.profile.id, view.month).catch(() => null),
+    loadActivity(view.month).catch(() => null),
+  ]);
+  return { ...view, plans: S.prevPlans, reads, activity };
+}
+
+const activeBlocks = () => (S.data?.blocks || []).filter((b) => b.status === 'active')
+  .sort((a, b) => DOMAINS.findIndex((d) => d.key === a.domain) - DOMAINS.findIndex((d) => d.key === b.domain) || a.position - b.position);
 
 /** 예전 월간 실천계획 글(9블록 이전 방식) — 읽기 전용으로 맨 아래 「예전 기록」에 */
 async function loadLegacyPlan() {
@@ -214,7 +242,8 @@ function chainHtml() {
     <span><b>9블록</b> 나침반 키워드</span><i aria-hidden="true">→</i>
     <span><b>올해 목표</b> 블록당 하나</span><i aria-hidden="true">→</i>
     <span><b>이번 달 실천계획</b></span><i aria-hidden="true">→</i>
-    <span><b>오늘 할일</b></span>
+    <span><b>오늘 할일</b></span><i aria-hidden="true">→</i>
+    <span><b>월간 성찰</b> 성취·아쉬움</span>
   </div>`;
 }
 
@@ -297,6 +326,7 @@ function filledHtml() {
       <aside class="plan-card plan-detail ${S.selected ? 'is-open' : ''}" id="plan-detail" aria-live="polite"${selectedDomainAttr()}>${detailHtml()}</aside>
     </div>
     ${monthHtml()}
+    ${reviewHtml()}
     ${legacyHtml()}
     ${unlinkedHtml()}`;
 }
@@ -486,6 +516,7 @@ function monthHtml() {
       </div>
     </div>
     <p class="plan-card-sub">위 지도와 같은 자리입니다. 칸을 눌러 이번 달 행동을 한 줄씩 적어요. 비워 두면 「이번 달은 쉬어 가는 블록」입니다.</p>
+    ${reviewNudgeHtml()}
     ${readHtml()}
     <div class="plan-mmap" role="list">${rows}</div>
   </section>`;
@@ -549,6 +580,7 @@ function monthCellHtml(b) {
     return `<form role="listitem" class="plan-mcell is-editing" data-domain="${b.domain}" data-form="plan" data-block="${b.id}">
       <b class="plan-mcell-kw">${esc(b.keyword)}</b>${goalLine}
       <textarea name="plan" rows="5" maxlength="${LIMITS.plan}" placeholder="이번 달 이 블록에서 할 행동을 한 줄씩 적어 보세요" aria-label="${esc(b.keyword)} 이번 달 실천계획">${esc(p?.plan_text || '')}</textarea>
+      ${carryChipsHtml(b, p?.plan_text)}
       ${planExamplesHtml(b, p?.plan_text)}
       ${aiHostHtml('plan', '비어 있으면 행동 후보 3개, 적어 두었으면 평가하고 막연한 줄을 행동으로 다듬어 드립니다')}
       <div class="plan-actions"><button type="button" class="plan-btn plan-btn-ghost" data-act="plan-cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
@@ -565,6 +597,7 @@ function monthCellHtml(b) {
       ${acts}
     </button>
     ${cellReadHtml(b)}
+    ${p?.plan_text ? '' : carryButtonsHtml(b)}
   </div>`;
 }
 
@@ -652,7 +685,13 @@ function onClick(e) {
   } else if (act === 'retry') reload();
   else if (act === 'year') { S.year += Number(t.dataset.delta); S.editing = null; reload(); }
   else if (act === 'read') onRead(t);
-  else if (act === 'month') { S.month = shiftMonth(S.month, Number(t.dataset.delta)); S.editing = null; S.planEdit = null; reload(); }
+  else if (act === 'carry') onCarry(t);
+  else if (act === 'review-jump') jumpToReview();
+  else if (act === 'review-skip') skipPrevReview();
+  else if (act === 'review-force') { S.reviewForce = true; renderBody(); jumpToReview(); }
+  else if (act === 'review-open') { S.reviewEdit = t.dataset.id; renderBody(); focusReview(); }
+  else if (act === 'review-cancel') { S.reviewEdit = null; renderBody(); }
+  else if (act === 'month') { S.month = shiftMonth(S.month, Number(t.dataset.delta)); S.editing = null; S.planEdit = null; S.reviewEdit = null; S.reviewForce = false; reload(); }
   else if (act === 'select') {
     S.selected = t.dataset.id;
     S.editing = null;
@@ -730,6 +769,7 @@ function onSubmit(e) {
   if (kind === 'block') return submitBlockEdit(f);
   if (kind === 'goal') return submitGoal(f);
   if (kind === 'plan') return submitPlan(f);
+  if (kind === 'review') return submitReview(f);
 }
 
 function onKey(e) {
@@ -864,4 +904,177 @@ async function releaseSelected() {
   await run(() => repo.releaseBlock(S.profile.id, b.id), '블록을 내려놓았습니다');
   S.selected = null;
   renderBody();
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 월간 성찰(돌아보기) — 시안 C(2026-12-10 소장님 결정: 세 칸 · 25일부터 펼침)
+const monthNo = (ms) => Number(ms.slice(5, 7));
+
+/** 실천계획 카드 안 안내 — 마지막 주 「○일 남았어요」 / 다음 달 초 「지난달 돌아볼까요?」 */
+function reviewNudgeHtml() {
+  const v = S.review;
+  if (!v?.nudge) return '';
+  const { total, done } = reviewProgress(reviewRows(activeBlocks(), v.plans, v.month));
+  if (!total || done >= total) return '';
+  if (v.nudge === 'end') {
+    const left = v.daysLeft ? `${monthNo(v.month)}월이 ${v.daysLeft}일 남았어요` : `오늘이 ${monthNo(v.month)}월 마지막 날이에요`;
+    return `<div class="mr-nudge">
+      <span class="mr-nudge-ico" aria-hidden="true">✎</span>
+      <span class="mr-nudge-t"><b>${left}</b><small>계획을 적은 ${total}블록을 돌아볼 때입니다. 쓰고 싶은 블록만 적어도 됩니다.</small></span>
+      <button type="button" class="plan-btn" data-act="review-jump">이달 돌아보기 ↓</button>
+    </div>`;
+  }
+  const pm = monthNo(v.month);
+  return `<div class="mr-nudge">
+      <span class="mr-nudge-ico" aria-hidden="true">↺</span>
+      <span class="mr-nudge-t"><b>${monthNo(S.month)}월 계획 전에 ${pm}월을 돌아볼까요?</b><small>${pm}월에 계획을 적은 ${total}블록 중 ${done}블록을 돌아봤어요. 「이어갈 것」은 ${monthNo(S.month)}월 칸에 바로 붙일 수 있습니다.</small></span>
+      <button type="button" class="plan-btn" data-act="review-jump">${pm}월 돌아보기 ↓</button>
+      <button type="button" class="plan-btn plan-btn-ghost" data-act="review-skip">이번엔 건너뛰기</button>
+    </div>`;
+}
+
+/** 돌아보기 카드 — 펼침 / 한 줄로 접힘 */
+function reviewHtml() {
+  const v = S.review;
+  if (!v || v.mode === 'none') return '';
+  const m = monthNo(v.month);
+  if (v.mode === 'quiet' && !S.reviewForce) {
+    return `<section class="plan-card mr-quiet" id="plan-review">
+      <span><b>${m}월 돌아보기</b>는 ${REVIEW_OPEN_DAY}일부터 열려요. 이달 계획과 되새김·실천 기록을 보며 성취·아쉬움을 적는 자리입니다.</span>
+      <button type="button" class="plan-btn plan-btn-ghost" data-act="review-force">지금 미리 쓰기</button>
+    </section>`;
+  }
+  const blocks = activeBlocks();
+  const rows = reviewRows(blocks, v.plans, v.month);
+  const { total, done } = reviewProgress(rows);
+  const skipped = blocks.filter((b) => !rows.some((r) => r.block.id === b.id)).map((b) => b.keyword);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const body = total ? `
+    <div class="mr-prog" aria-live="polite">
+      <div class="mr-prog-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <span><b>${total}블록 중 ${done}블록</b> 돌아봤어요</span>
+    </div>
+    <ol class="mr-list">${rows.map(reviewRowHtml).join('')}</ol>
+    ${skipped.length ? `<p class="mr-skip">계획을 적지 않은 블록(${skipped.map(esc).join(', ')})은 돌아볼 것이 없어 뺐습니다.</p>` : ''}`
+    : `<p class="mr-skip">${m}월에는 실천계획을 적은 블록이 없어 돌아볼 것이 없습니다.</p>`;
+  return `<section class="plan-card mr-card" id="plan-review">
+    <h2 class="plan-card-title">${monthLabel(v.month)} 돌아보기</h2>
+    <p class="plan-card-sub">그달 실천계획을 적은 블록만 모았습니다. 기록을 보고 쓰고 싶은 블록만 적어도 됩니다.</p>
+    ${body}
+  </section>`;
+}
+
+/** 블록 옆 그달 기록 — 되새김 · 걸린 루틴 · 프로젝트 · 반복업무 (이미 있는 기록만, 새로 입력할 것 없음) */
+function evidenceHtml(blockId) {
+  const v = S.review;
+  const chips = [];
+  if (v.reads) {
+    const n = readsByBlock(v.reads, S.today, tz()).get(blockId)?.month || 0;
+    chips.push(`✓ 되새김 ${n}번`);
+  }
+  const sum = v.activity?.summary.get(blockId);
+  for (const r of sum?.routines || []) chips.push(`${r.title} ${routineLine(r)}${r.rate != null ? ` · ${r.rate}%` : ''}`);
+  for (const p of sum?.projects || []) chips.push(`프로젝트 「${p.name}」 할일 ${p.doneThisMonth}개 끝냄`);
+  for (const t of sum?.recurring || []) if (t.total) chips.push(`반복업무 「${t.title}」 ${t.done}/${t.total}번`);
+  if (v.activity && !(sum?.routines.length || sum?.projects.length || sum?.recurring.length)) chips.push('걸린 루틴·프로젝트 없음');
+  return chips.length ? `<div class="mr-ev" aria-label="그달 기록">${chips.map((c) => `<span>${esc(c)}</span>`).join('')}</div>` : '';
+}
+
+const nl2br = (t) => esc(t).replace(/\n/g, '<br>');
+
+function reviewRowHtml({ block: b, plan }) {
+  const v = S.review;
+  const goal = currentGoal(S.data.goals, b.id, Number(v.month.slice(0, 4)));
+  const r = parseReview(plan.result_text);
+  const editing = S.reviewEdit === b.id;
+  const meta = `<div class="mr-meta">
+      <b class="mr-kw">${esc(b.keyword)}</b>
+      ${goal ? `<span class="mr-goal"><em>올해</em> ${esc(goal.goal)}</span>` : ''}
+      ${plan.plan_text ? `<details class="mr-plan"${editing ? ' open' : ''}><summary>${monthNo(v.month)}월 계획 보기</summary><p>${nl2br(plan.plan_text)}</p></details>` : ''}
+      ${evidenceHtml(b.id)}
+    </div>`;
+  const cls = { good: 'is-good', miss: 'is-miss', next: 'is-next' };
+  if (editing) {
+    const ph = { good: '계획대로 해낸 것, 기대보다 나아진 것', miss: '계획대로 안 된 것, 그 이유', next: '한 줄이면 충분해요' };
+    const nextMonth = monthNo(shiftMonth(v.month, 1));
+    return `<li class="mr-row is-editing" data-domain="${b.domain}">${meta}
+      <form class="mr-res" data-form="review" data-block="${b.id}" data-month="${v.month}">
+        ${REVIEW_FIELDS.map(({ key, label }) => `<label class="mr-field ${cls[key]}"><h4>${label}${key === 'next' ? ` <small>선택 · ${nextMonth}월 칸에 붙일 수 있어요</small>` : ''}</h4>
+          <textarea name="${key}" rows="${key === 'next' ? 2 : 3}" placeholder="${ph[key]}">${esc(r[key])}</textarea></label>`).join('')}
+        <div class="mr-acts"><button type="button" class="plan-btn plan-btn-ghost" data-act="review-cancel">취소</button><button type="submit" class="plan-btn">저장</button></div>
+      </form></li>`;
+  }
+  if (!isReviewed(plan)) {
+    return `<li class="mr-row is-blank" data-domain="${b.domain}">${meta}
+      <div class="mr-res"><button type="button" class="mr-open" data-act="review-open" data-id="${b.id}">돌아보기 쓰기 <small>성취 · 아쉬움 · 이어갈 것</small></button></div></li>`;
+  }
+  return `<li class="mr-row is-done" data-domain="${b.domain}">${meta}
+    <div class="mr-res">
+      ${REVIEW_FIELDS.filter(({ key }) => r[key]).map(({ key, label }) => `<div class="mr-field ${cls[key]}"><h4>${label}</h4><p>${nl2br(r[key])}</p></div>`).join('')}
+      <div class="mr-acts"><button type="button" class="plan-btn plan-btn-ghost" data-act="review-open" data-id="${b.id}">고치기</button></div>
+    </div></li>`;
+}
+
+/** 지난달 「이어갈 것」 — 이번 달·앞으로 올 달 칸에서만(지난 달에 붙이는 건 어색하다) */
+function carryFor(b, planText) {
+  if (S.month < monthStartOf(S.today)) return [];
+  const prev = S.prevPlans.find((p) => p.block_id === b.id);
+  return carryLines(prev?.result_text, planText).slice(0, 3);
+}
+
+/** 빈 칸 아래 「＋ 붙이기」 — 누르면 바로 이번 달 계획에 들어간다 */
+function carryButtonsHtml(b) {
+  const pm = monthNo(shiftMonth(S.month, -1));
+  return carryFor(b, '').map((l) => `<button type="button" class="mr-carry" data-act="carry" data-block="${b.id}" data-text="${esc(l)}">
+      <small>${pm}월에서 이어갈 것</small>${esc(l)}<b>＋ 붙이기</b></button>`).join('');
+}
+
+/** 고치는 칸 안 — 누르면 입력칸에 한 줄 더한다(예시 칩과 같은 동작) */
+function carryChipsHtml(b, planText) {
+  const list = carryFor(b, planText);
+  if (!list.length) return '';
+  const pm = monthNo(shiftMonth(S.month, -1));
+  return `<div class="plan-kw-ex plan-plan-ex mr-carry-ex"><span class="plan-kw-ex-l">${pm}월에서 이어갈 것 · 누르면 한 줄 더해요</span>${list.map((l) =>
+    `<button type="button" class="plan-kw-chip" data-act="plan-ex" data-text="${esc(l)}">${esc(l)}</button>`).join('')}</div>`;
+}
+
+function onCarry(btn) {
+  const blockId = btn.dataset.block;
+  const cur = planFor(S.data.plans, blockId, S.month)?.plan_text || '';
+  const next = appendPlanLine(cur, btn.dataset.text);
+  const p = cleanPlan(next);
+  if (!p.ok) return toast(p.message, 'warn');
+  run(() => repo.savePlan(S.profile.id, { blockId, monthStart: S.month, planText: p.value }), '이번 달 계획에 붙였습니다');
+}
+
+function jumpToReview() {
+  document.getElementById('plan-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function focusReview() {
+  const f = document.querySelector('#plan-review form[data-form="review"] textarea');
+  if (!f) return;
+  f.focus({ preventScroll: true });
+  const row = f.closest('.mr-row');
+  const r = row.getBoundingClientRect();
+  if (r.top < 60 || r.bottom > innerHeight) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function skipPrevReview() {
+  try { localStorage.setItem(REVIEW_SKIP_KEY(shiftMonth(S.month, -1)), '1'); } catch { /* 저장소 막힘 — 이번 화면에서만 접는다 */ }
+  S.review = await loadReview().catch(() => ({ mode: 'quiet', month: S.month }));
+  if (S.review.nudge === 'prev') S.review = { mode: 'quiet', month: S.month, plans: S.data.plans, reads: S.reads, activity: S.activity };
+  renderBody();
+}
+
+async function submitReview(form) {
+  const fields = Object.fromEntries(REVIEW_FIELDS.map(({ key }) => [key, form[key].value]));
+  const c = cleanReview(fields);
+  if (!c.ok) return toast(c.message, 'warn');
+  const blockId = form.dataset.block;
+  const monthStart = form.dataset.month;
+  await run(async () => {
+    await repo.saveReview(S.profile.id, { blockId, monthStart, resultText: c.value });
+    S.reviewEdit = null;
+  }, c.value ? '돌아보기를 저장했습니다' : '돌아보기를 비웠습니다');
+  if (S.reviewEdit === null) document.querySelector(`#plan-review [data-act="review-open"][data-id="${blockId}"]`)?.closest('.mr-row')?.scrollIntoView({ block: 'nearest' });
 }
