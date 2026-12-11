@@ -89,6 +89,8 @@ export function initFocusTimer(o = {}) {
   on(window, 'storage', onStorage);
   // 다른 기기(폰·PC·대시보드)에서 바뀐 타이머가 DB로 들어오면 다시 읽는다 (2026-11-30)
   store.onRemoteRunning?.(() => { if (S && S.store === store) loadFromStore({ signal: false }); });
+  // 다른 창·기기에서 방금 답했다(실시간 알림) — 상태는 DB에서 곧 받아 맞추고, 소리만 지금 끈다(2026-12-11)
+  store.onRemoteHint?.((h) => { if (S && S.store === store) onRemoteAnswer(h); });
 
   loadFromStore({ signal: false });
   const ready = Promise.resolve(store.ready?.()).then(() => { if (S && S.store === store) loadFromStore({ signal: false }); }).catch(() => {});
@@ -265,6 +267,21 @@ function finish({ live }) {
   flashBadge(run.target);
   if (live) signalDone(done, { beepScheduled });
   watchWhileRinging();
+}
+
+/** 같은 타이머를 다른 곳에서 답했으면(비움·다른 타이머·소리 멈추기) 이 창 소리를 바로 끈다. 「끝남」 알림만으로는 끄지 않는다 */
+function onRemoteAnswer(h) {
+  const r = S.run;
+  if (!r || (r.status !== 'done' && r.status !== 'running')) return;
+  // 끝난 타이머: 같은 타이머가 「끝남」이 아니게 됐으면(닫기·다 끝났어요·n분 더) 답한 것.
+  // 도는 중(이 창은 아직 끝 처리 전): 같은 타이머가 비워졌거나 다른 타이머가 됐을 때만 — 「끝남」은 다른 창이 먼저 끝낸 것뿐이다
+  const answered = h.id !== r.id || h.hushed === true
+    || (r.status === 'done' ? h.status !== 'done' : h.status !== 'done' && h.status !== 'running');
+  if (!answered) return;
+  stopRing();
+  if (r.status === 'running' && S.cancelBeep?.isRinging?.() && !S.cancelBeep.isPending?.()) { S.cancelBeep(); S.cancelBeep = null; } // 이 창은 아직 끝 처리 전인데 예약 소리가 울리는 중
+  stopBlink();
+  rerenderAll();
 }
 
 /** 이 창이 울리는 동안 다른 창·기기의 「다 끝났어요·닫기·소리 멈추기」를 1초마다 받는다(DB 저장소일 때만) */

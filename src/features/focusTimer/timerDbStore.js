@@ -165,8 +165,34 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     return syncing;
   }
 
+  // ── 실시간 알림(2026-12-11 소장님 「대시보드에서 완료를 눌러도 소리가 더 난다」) ──
+  // 답하는 순간(다 끝났어요·닫기·소리 멈추기·그만) 같은 사용자의 다른 창·기기에 Supabase 실시간 방송으로 알린다(약 0.1초).
+  // 방송에는 「어느 타이머가 어떻게 됐나」(id·상태)만 싣는다 — 받는 쪽은 소리만 끄고, 상태는 DB에서 다시 받아 맞춘다.
+  // 그래서 누가 이 이름으로 가짜 방송을 보내도 할 수 있는 일은 「소리 끄기」뿐이다. DB 구조는 바꾸지 않는다.
+  let chan = null;
+  let chanReady = false;
+  let remoteHint = null;
+  function openChannel() {
+    if (chan || typeof supabase.channel !== 'function') return;
+    try {
+      chan = supabase.channel(`focus-run:${userId}`, { config: { broadcast: { self: false } } });
+      chan.on('broadcast', { event: 'run' }, (msg) => {
+        try { remoteHint?.(msg?.payload || {}); } catch (e) { console.error('[focusTimer] 실시간 알림 처리 오류', e); }
+        setTimeout(() => { pullRunning().catch(() => {}); }, 400); // 보낸 쪽 저장이 DB에 닿을 시간
+      });
+      chan.subscribe((status) => { chanReady = status === 'SUBSCRIBED'; });
+      unbind.push(() => { chanReady = false; try { supabase.removeChannel?.(chan); } catch { /* 무시 */ } chan = null; });
+    } catch { chan = null; /* 실시간이 안 되면 주기 받기로만 */ }
+  }
+  function announce(run) {
+    if (!chan || !chanReady) return;
+    const payload = { id: run?.id ?? null, status: run?.status ?? null, hushed: run?.hushed === true };
+    try { Promise.resolve(chan.send({ type: 'broadcast', event: 'run', payload })).catch(() => {}); } catch { /* 무시 */ }
+  }
+
   function startAutoSync() {
     if (!autoSync || unbind.length) return;
+    openChannel();
     const doc = globalThis.document;
     const visible = () => !doc || doc.visibilityState !== 'hidden';
     const onVis = () => { if (visible()) syncRunning(); };
@@ -245,15 +271,19 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
       return s;
     },
     loadRunning: () => local.loadRunning(),
-    saveRunning: (run) => { local.saveRunning(run); if (synced) pushRunning(run); else held = true; },
-    clearRunning: () => { local.clearRunning(); if (synced) pushRunning(null); else held = true; },
+    saveRunning: (run) => { local.saveRunning(run); announce(run); if (synced) pushRunning(run); else held = true; },
+    clearRunning: () => { local.clearRunning(); announce(null); if (synced) pushRunning(null); else held = true; },
+    /** 위젯이 건다 — 다른 창·기기가 방금 답했다는 실시간 알림({ id, status, hushed }) */
+    onRemoteHint(fn) { remoteHint = typeof fn === 'function' ? fn : null; },
+    /** (테스트) 실시간 채널을 지금 연다 */
+    openChannel,
     /** 위젯이 건다 — 다른 기기에서 바뀐 타이머가 이 기기 저장에 들어오면 부른다 */
     onRemoteRunning(fn) { remoteRunning = typeof fn === 'function' ? fn : null; },
     syncRunning,
     watchRunning,
     /** 이 창에서 답했다 — 더 받을 필요 없다 */
     unwatchRunning: stopWatch,
-    dispose() { for (const f of unbind.splice(0)) f(); stopWatch(); remoteRunning = null; },
+    dispose() { for (const f of unbind.splice(0)) f(); stopWatch(); remoteRunning = null; remoteHint = null; },
     prune: (d) => local.prune?.(d),
     getPref: (name) => local.getPref(name),
     setPref: (name, value) => local.setPref(name, value),

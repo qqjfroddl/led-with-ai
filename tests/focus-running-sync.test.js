@@ -206,3 +206,38 @@ test('watchRunning은 울림 시간이 지나면 저절로 그친다', async () 
   assert.ok(after > 0, '울리는 동안은 받는다');
   assert.equal(pulls, after, '지나면 더 받지 않는다');
 });
+
+test('실시간 알림: 답하는 순간 같은 사용자의 다른 창에 방송하고, 받는 쪽은 힌트를 받은 뒤 DB를 다시 읽는다', async () => {
+  const server = makeServer();
+  // 같은 이름 채널끼리 메시지를 나르는 가짜 실시간
+  const subs = new Map();
+  const withRealtime = (c) => ({
+    ...c,
+    channel(name) {
+      const handlers = [];
+      const ch = {
+        on(_t, _f, fn) { handlers.push(fn); return ch; },
+        subscribe(cb) { (subs.get(name) || subs.set(name, []).get(name)).push(ch); cb('SUBSCRIBED'); return ch; },
+        send(msg) { for (const o of subs.get(name) || []) if (o !== ch) o._h.forEach((f) => f(msg)); return Promise.resolve('ok'); },
+        _h: handlers,
+      };
+      return ch;
+    },
+    removeChannel() {},
+  });
+  const A = device(), B = device();
+  const sA = on(A, () => createDbStore({ supabase: withRealtime(server.client()), userId: 'u1', local: A.local, autoSync: false, today: () => '2026-11-30' }));
+  const sB = on(B, () => createDbStore({ supabase: withRealtime(server.client()), userId: 'u1', local: B.local, autoSync: false, today: () => '2026-11-30' }));
+  await on(A, () => sA.ready()); await on(B, () => sB.ready());
+  sA.openChannel(); sB.openChannel();
+  const hints = [];
+  sB.onRemoteHint((h) => hints.push(h));
+  on(A, () => sA.saveRunning({ ...RUN('ft-rt', 'done'), hushed: true }));
+  assert.deepEqual(hints.at(-1), { id: 'ft-rt', status: 'done', hushed: true }, '소리 멈추기가 곧바로 전해진다');
+  on(A, () => sA.clearRunning());
+  assert.deepEqual(hints.at(-1), { id: null, status: null, hushed: false }, '다 끝났어요(비움)도 곧바로');
+  globalThis.localStorage = B.storage;
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(B.local.loadRunning(), null, '그 뒤 DB에서 받아 상태도 맞춘다');
+  sA.dispose(); sB.dispose();
+});
