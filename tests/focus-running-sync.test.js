@@ -241,3 +241,59 @@ test('실시간 알림: 답하는 순간 같은 사용자의 다른 창에 방�
   assert.equal(B.local.loadRunning(), null, '그 뒤 DB에서 받아 상태도 맞춘다');
   sA.dispose(); sB.dispose();
 });
+
+test('소리 설정 맞추기: 한 창에서 무음으로 하면 열린 다른 창에 바로 전해지고, 계정에 남아 나중에 연 창도 무음으로 시작한다', async () => {
+  const server = makeServer();
+  const subs = new Map();
+  let meta = {}; // 계정 정보(user_metadata) — 기기끼리 같이 쓴다
+  const withRealtime = (c) => ({
+    ...c,
+    channel(name) {
+      const handlers = [];
+      const ch = {
+        on(_t, _f, fn) { handlers.push(fn); return ch; },
+        subscribe(cb) { (subs.get(name) || subs.set(name, []).get(name)).push(ch); cb('SUBSCRIBED'); return ch; },
+        send(msg) { for (const o of subs.get(name) || []) if (o !== ch) o._h.forEach((f) => f(msg)); return Promise.resolve('ok'); },
+        _h: handlers,
+      };
+      return ch;
+    },
+    removeChannel() {},
+    auth: {
+      async updateUser({ data }) { meta = { ...meta, ...data }; return { data: { user: { user_metadata: meta } }, error: null }; },
+      async getUser() { return { data: { user: { user_metadata: meta } }, error: null }; },
+    },
+  });
+  // 설정을 실제로 저장하는 기기
+  const dev = () => {
+    const d = device();
+    const prefs = {};
+    d.local.getPref = (k) => prefs[k];
+    d.local.setPref = (k, v) => { prefs[k] = v; };
+    d.prefs = prefs;
+    return d;
+  };
+  const A = dev(), B = dev();
+  const sA = on(A, () => createDbStore({ supabase: withRealtime(server.client()), userId: 'u1', local: A.local, autoSync: false, today: () => '2026-11-30' }));
+  const sB = on(B, () => createDbStore({ supabase: withRealtime(server.client()), userId: 'u1', local: B.local, autoSync: false, today: () => '2026-11-30' }));
+  await on(A, () => sA.ready()); await on(B, () => sB.ready());
+  sA.openChannel(); sB.openChannel();
+  let told = 0;
+  sB.onRemotePrefs(() => { told++; });
+  B.prefs.soundCfg = { type: 'beep', volume: 70, repeat: true };
+  on(A, () => { sA.setPref('soundCfg', { type: 'beep', volume: 0, repeat: true }); sA.setPref('sound', false); sA.setPref('lastMinutes', 25); });
+  globalThis.localStorage = B.storage;
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(B.prefs.soundCfg.volume, 0, '열린 다른 창도 무음이 된다');
+  assert.equal(B.prefs.sound, false);
+  assert.equal(B.prefs.lastMinutes, undefined, '마지막 분 같은 기기 설정은 옮기지 않는다');
+  assert.equal(told, 1, '위젯에 한 번 알린다(소리 멈추기·다시 그리기)');
+  assert.equal(meta.focus_prefs.soundCfg.volume, 0, '계정에 남는다');
+  // 나중에 연 기기 C — 예전 설정(소리 켬)이 남아 있어도 계정의 더 늦은 설정을 따른다
+  const C = dev();
+  C.prefs.soundCfg = { type: 'bell', volume: 80, repeat: false };
+  const sC = on(C, () => createDbStore({ supabase: withRealtime(server.client()), userId: 'u1', local: C.local, autoSync: false, today: () => '2026-11-30' }));
+  await on(C, () => sC.pullPrefs({ force: true }));
+  assert.equal(C.prefs.soundCfg.volume, 0, '나중에 연 창도 무음으로 시작한다');
+  sA.dispose(); sB.dispose(); sC.dispose();
+});

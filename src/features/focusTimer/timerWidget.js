@@ -13,7 +13,7 @@ import {
 } from './timerCore.js';
 import { createLocalStore } from './timerStore.js';
 import {
-  unlockAudio, audioReady, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted,
+  unlockAudio, audioReady, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted, closeNotify,
   notifyPermission, askNotifyPermission, scheduleWake,
 } from './timerAlerts.js';
 import { confirmDialog } from '../../utils/confirm.js';
@@ -50,7 +50,7 @@ export function esc(v) {
  * @param {()=>string} [o.getToday]   'YYYY-MM-DD' (기본: Asia/Seoul 오늘)
  * @param {()=>Array<{kind,id,title}>} [o.getTargets]  고르기 화면의 할일·루틴 목록 (없으면 「그냥 집중」만)
  * @param {()=>number} [o.now]        시계 주입 (테스트·시연용, 기본 Date.now)
- * @param {(run|null)=>void} [o.onRunChange]  사용자가 시작·멈춤·연장·그만·답할 때(끝나는 순간은 제외) — 폰 알림 예약에 쓴다
+ * @param {(run|null)=>void} [o.onRunChange]  사용자가 시작·멈춤·연장·그만·답할 때, 그리고 보고 있는 화면에서 끝을 알렸을 때 — 폰 알림 예약에 쓴다
  */
 export function initFocusTimer(o = {}) {
   if (S) destroy();
@@ -91,6 +91,8 @@ export function initFocusTimer(o = {}) {
   store.onRemoteRunning?.(() => { if (S && S.store === store) loadFromStore({ signal: false }); });
   // 다른 창·기기에서 방금 답했다(실시간 알림) — 상태는 DB에서 곧 받아 맞추고, 소리만 지금 끈다(2026-12-11)
   store.onRemoteHint?.((h) => { if (S && S.store === store) onRemoteAnswer(h); });
+  // 다른 창·기기에서 소리 설정을 바꿨다(무음 등) — 이 창에도 바로 적용한다(2026-12-11 「무음으로 했는데도 소리난다」)
+  store.onRemotePrefs?.(() => { if (S && S.store === store) onPrefsChanged(); });
 
   loadFromStore({ signal: false });
   const ready = Promise.resolve(store.ready?.()).then(() => { if (S && S.store === store) loadFromStore({ signal: false }); }).catch(() => {});
@@ -231,11 +233,14 @@ function setRun(run, { user = false } = {}) {
 /** 「소리 멈추기」 — 이 창은 바로 멈추고, 끝난 타이머에 hushed를 남겨 같은 타이머를 연 다른 창·기기도 멈추게 한다 */
 function hushAll() {
   stopRing();
+  closeNotify();
   S.store.unwatchRunning?.(); // 이 창에서 답했다 — 더 받을 필요 없다
   if (S.run?.status === 'done' && !S.run.hushed) {
     S.run = { ...S.run, hushed: true };
     S.store.saveRunning(S.run);
   }
+  // 서버 폰 알림 예약도 지운다 — 안 지우면 1분 경계에 폰·맥 알림 소리가 또 난다(2026-12-11)
+  try { S.onRunChange(S.run); } catch (e) { console.error('[focusTimer] onRunChange 오류', e); }
 }
 
 function stopRing() {
@@ -267,6 +272,11 @@ function finish({ live }) {
   flashBadge(run.target);
   if (live) signalDone(done, { beepScheduled });
   watchWhileRinging();
+  // 보고 있는 화면에서 끝을 알렸으면 서버 폰 알림은 보내지 않는다 — 서버는 1분마다 보내서, 답한 뒤에 폰·맥 알림 소리가
+  // 또 났다(2026-12-11 「무음으로 했는데도 소리난다」). 화면을 안 보고 있으면(다른 탭·잠긴 폰) 그대로 보낸다
+  if (live && document.visibilityState === 'visible') {
+    try { S.onRunChange(S.run); } catch (e) { console.error('[focusTimer] onRunChange 오류', e); }
+  }
 }
 
 /** 같은 타이머를 다른 곳에서 답했으면(비움·다른 타이머·소리 멈추기) 이 창 소리를 바로 끈다. 「끝남」 알림만으로는 끄지 않는다 */
@@ -279,6 +289,7 @@ function onRemoteAnswer(h) {
     || (r.status === 'done' ? h.status !== 'done' : h.status !== 'done' && h.status !== 'running');
   if (!answered) return;
   stopRing();
+  closeNotify();
   if (r.status === 'running' && S.cancelBeep?.isRinging?.() && !S.cancelBeep.isPending?.()) { S.cancelBeep(); S.cancelBeep = null; } // 이 창은 아직 끝 처리 전인데 예약 소리가 울리는 중
   stopBlink();
   rerenderAll();
@@ -336,6 +347,7 @@ function completeDone() {
 function dismissDone() {
   stopBlink();
   stopRing();
+  closeNotify();
   S.store.unwatchRunning?.();
   if (S.run?.status === 'done' && S.run.target) setPickTarget(S.run.target);
   setRun(null, { user: true });
@@ -359,7 +371,7 @@ function loadFromStore({ signal }) {
   S.run = run;
   if (!run && saved) S.store.clearRunning(); // 깨진 값 정리(없던 것을 「비움」으로 올려 다른 기기 타이머를 지우지 않게)
   // 다른 창·기기에서 끝난 타이머를 닫았거나(run 없음·새 타이머) 「소리 멈추기」를 눌렀으면(hushed) 이 창 소리도 멈춘다(2026-12-01)
-  if (!run || run.status !== 'done' || run.hushed) { stopRing(); S.store.unwatchRunning?.(); }
+  if (!run || run.status !== 'done' || run.hushed) { stopRing(); closeNotify(); S.store.unwatchRunning?.(); }
   // 다른 창에서 끝난 타이머 — 그 창이 울리는 동안 이 창에도 「소리 멈추기」를 보였다가, 반복 시간이 지나면 거둔다
   if (ringingElsewhere()) setTimeout(() => { if (S) rerenderAll(); }, Math.max(0, S.run.endAt + REPEAT_MAX_MS + 1600 - S.now()));
   scheduleBeep();
@@ -371,11 +383,15 @@ function onStorage(e) {
   if (!S || !e.key || !S.store.keys) return;
   if (e.key === S.store.keys.running) loadFromStore({ signal: false });
   else if (e.key === S.store.keys.spent) rerenderAll();
-  else if (e.key === S.store.keys.prefs) { // 다른 창에서 소리 설정을 바꿨다 — 예약을 새 설정으로, 소리를 껐으면 지금 소리도 멈춘다
-    scheduleBeep();
-    if (!soundOn()) stopRing();
-    rerenderAll();
-  }
+  else if (e.key === S.store.keys.prefs) onPrefsChanged(); // 같은 사이트의 다른 탭에서 소리 설정을 바꿨다
+}
+
+/** 다른 창·기기에서 소리 설정을 바꿨다 — 예약을 새 설정으로, 소리를 껐으면 지금 소리도 멈춘다 */
+function onPrefsChanged() {
+  if (!S) return;
+  scheduleBeep();
+  if (!soundOn()) stopRing();
+  rerenderAll();
 }
 
 // ───────────────────────── 시계 ─────────────────────────

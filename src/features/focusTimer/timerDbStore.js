@@ -13,6 +13,8 @@ const PENDING_KEY = 'led-focus-pending';
 const RUN_AT_KEY = 'led-focus-running-at'; // 이 기기가 마지막으로 맞춘 DB 시각(서버 시각)
 const DAYS_BACK = 31;
 const SYNC_EVERY_MS = 15000;
+const PREFS_AT_KEY = 'led-focus-prefs-at'; // 이 기기 소리 설정을 마지막으로 바꾼(받은) 시각
+const SHARED_PREFS = ['soundCfg', 'sound', 'notifyAlso', 'pushAlso']; // 기기 사이에 맞추는 설정 — 마지막 분·고르기 같은 건 기기마다
 
 const kindToDb = (kind) => (kind === 'todo' || kind === 'routine' ? kind : 'free');
 const kindFromDb = (kind) => (kind === 'free' ? 'focus' : kind);
@@ -177,8 +179,15 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     try {
       chan = supabase.channel(`focus-run:${userId}`, { config: { broadcast: { self: false } } });
       chan.on('broadcast', { event: 'run' }, (msg) => {
+        if (msg?.event && msg.event !== 'run') return;
         try { remoteHint?.(msg?.payload || {}); } catch (e) { console.error('[focusTimer] 실시간 알림 처리 오류', e); }
         setTimeout(() => { pullRunning().catch(() => {}); }, 400); // 보낸 쪽 저장이 DB에 닿을 시간
+      });
+      // 다른 창·기기에서 소리 설정(무음 등)을 바꿨다 — 이 창 설정도 바로 바꾼다(2026-12-11)
+      chan.on('broadcast', { event: 'prefs' }, (msg) => {
+        if (msg?.event && msg.event !== 'prefs') return;
+        const p = msg?.payload || {};
+        applyPrefs(p.prefs, p.at);
       });
       chan.subscribe((status) => { chanReady = status === 'SUBSCRIBED'; });
       unbind.push(() => { chanReady = false; try { supabase.removeChannel?.(chan); } catch { /* 무시 */ } chan = null; });
@@ -195,12 +204,59 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     openChannel();
     const doc = globalThis.document;
     const visible = () => !doc || doc.visibilityState !== 'hidden';
-    const onVis = () => { if (visible()) syncRunning(); };
+    const onVis = () => { if (visible()) { syncRunning(); pullPrefs(); } };
     if (doc) { doc.addEventListener('visibilitychange', onVis); unbind.push(() => doc.removeEventListener('visibilitychange', onVis)); }
     if (globalThis.addEventListener) { globalThis.addEventListener('focus', onVis); unbind.push(() => globalThis.removeEventListener('focus', onVis)); }
     const h = setInterval(() => { if (visible()) syncRunning(); }, syncEveryMs);
     h?.unref?.(); // (node 테스트) 주기 받기가 프로세스를 붙잡지 않게
     unbind.push(() => clearInterval(h));
+  }
+
+  // ── 소리 설정을 기기·창 사이에 맞춘다 (2026-12-11 소장님 「무음으로 했는데도 소리난다」) ──
+  // 설정은 기기 저장(localStorage)이라 사이트(주소)마다 따로였다 — 대시보드 안 앱에서 무음으로 해도 앱 탭·폰은 소리가 켜진 채였다.
+  // 바꾸면 ① 열린 창에 실시간으로 알리고 ② 로그인 계정 정보(user_metadata)에 남겨 나중에 연 창·기기도 같은 설정으로 시작한다.
+  // DB 표를 만들지 않는다(스키마 변경 없음). 더 늦게 바꾼 쪽(at)이 이긴다
+  let remotePrefs = null;
+  let prefsTimer = null;
+  let prefsPulledAt = 0;
+  const prefsAt = () => Number(lsGet(PREFS_AT_KEY) || 0);
+  function sharedPrefs() {
+    const o = {};
+    for (const k of SHARED_PREFS) { const v = local.getPref(k); if (v !== undefined) o[k] = v; }
+    return o;
+  }
+  function applyPrefs(p, at) {
+    if (!p || typeof p !== 'object' || !(Number(at) > prefsAt())) return false;
+    let changed = false;
+    for (const k of SHARED_PREFS) {
+      if (!(k in p) || JSON.stringify(local.getPref(k)) === JSON.stringify(p[k])) continue;
+      local.setPref(k, p[k]);
+      changed = true;
+    }
+    lsSet(PREFS_AT_KEY, String(Number(at)));
+    if (changed) { try { remotePrefs?.(); } catch (e) { console.error('[focusTimer] 설정 받기 처리 오류', e); } }
+    return changed;
+  }
+  function sharePrefs() {
+    const at = Date.now();
+    lsSet(PREFS_AT_KEY, String(at));
+    clearTimeout(prefsTimer); // 소리 크기 막대는 끄는 동안 여러 번 바뀐다 — 손을 멈춘 뒤 한 번만 보낸다
+    prefsTimer = setTimeout(() => {
+      const prefs = sharedPrefs();
+      if (chan && chanReady) { try { Promise.resolve(chan.send({ type: 'broadcast', event: 'prefs', payload: { prefs, at } })).catch(() => {}); } catch { /* 무시 */ } }
+      try { Promise.resolve(supabase.auth?.updateUser?.({ data: { focus_prefs: { ...prefs, at } } })).catch(() => {}); } catch { /* 저장 실패여도 이 창은 그대로 */ }
+    }, 250);
+    prefsTimer?.unref?.();
+  }
+  async function pullPrefs({ force = false } = {}) {
+    if (typeof supabase.auth?.getUser !== 'function') return false;
+    if (!force && Date.now() - prefsPulledAt < 60000) return false;
+    prefsPulledAt = Date.now();
+    try {
+      const { data } = await supabase.auth.getUser();
+      const fp = data?.user?.user_metadata?.focus_prefs;
+      return fp ? applyPrefs(fp, fp.at) : false;
+    } catch { return false; }
   }
 
   // 알람이 울리는 동안만 1초마다 받는다(2026-12-11 소장님 「완료·정지를 눌러도 알람이 몇 초 더 울린다」).
@@ -232,6 +288,7 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
       from.setUTCDate(from.getUTCDate() - daysBack);
       // 진행 중 타이머는 집중 기록과 따로 — 한쪽 표가 없어도 다른 쪽은 동작한다
       const running = syncRunning().then(startAutoSync);
+      pullPrefs({ force: true }).catch(() => {});
       try {
         await loadSessions(from.toISOString().slice(0, 10));
       } catch (e) {
@@ -283,10 +340,14 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
     watchRunning,
     /** 이 창에서 답했다 — 더 받을 필요 없다 */
     unwatchRunning: stopWatch,
-    dispose() { for (const f of unbind.splice(0)) f(); stopWatch(); remoteRunning = null; remoteHint = null; },
+    dispose() { for (const f of unbind.splice(0)) f(); stopWatch(); remoteRunning = null; remoteHint = null; remotePrefs = null; },
     prune: (d) => local.prune?.(d),
     getPref: (name) => local.getPref(name),
-    setPref: (name, value) => local.setPref(name, value),
+    setPref: (name, value) => { local.setPref(name, value); if (SHARED_PREFS.includes(name)) sharePrefs(); },
+    /** 위젯이 건다 — 다른 창·기기에서 소리 설정이 바뀌어 이 기기 설정에 들어왔을 때 */
+    onRemotePrefs(fn) { remotePrefs = typeof fn === 'function' ? fn : null; },
+    /** (테스트) 계정에 남은 설정을 지금 받는다 */
+    pullPrefs,
     get keys() { return local.keys; }, // 여러 탭 동기화(storage 이벤트)용 저장 키
   };
 }

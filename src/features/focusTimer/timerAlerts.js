@@ -194,19 +194,24 @@ export function askNotifyPermission() {
 /**
  * 권한이 있을 때만, 그리고 사용자가 이 화면을 안 보고 있을 때만 시스템 알림.
  * requireInteraction: 사용자가 닫거나 누를 때까지 화면에 남는다(무음이어도 놓치지 않게).
+ * silent: 알림은 소리 없이 팝업만 — 소리는 타이머 소리 설정이 맡는다. 운영체제 알림 소리가 따로 나서
+ *   무음으로 해 둬도 소리가 났다(2026-12-11 소장님 「무음으로 했는데도 소리난다」).
  * 서비스 워커가 있으면 그걸로 띄운다 — 안드로이드 크롬은 페이지의 new Notification을 막는다.
  */
+const NOTIFY_TAG = 'led-focus-timer';
+let pageNotice = null;
 export function notifyIfGranted(title, body) {
   try {
     if (notifyPermission() !== 'granted') return false;
     if (document.visibilityState === 'visible' && document.hasFocus()) return false;
     const opts = {
-      body, tag: 'led-focus-timer', renotify: true, requireInteraction: true, lang: 'ko',
+      body, tag: NOTIFY_TAG, renotify: false, silent: true, requireInteraction: true, lang: 'ko',
       icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: '/#/today' },
     };
     const page = () => {
       const n = new Notification(title, opts);
       n.onclick = () => { window.focus(); n.close(); };
+      pageNotice = n;
     };
     const sw = navigator.serviceWorker;
     if (sw?.getRegistration) {
@@ -218,6 +223,18 @@ export function notifyIfGranted(title, body) {
   } catch {
     return false;
   }
+}
+
+/** 타이머 알림을 닫는다 — 답했으면(다 끝났어요·닫기·소리 멈추기, 다른 창에서 답한 것 포함) 남아 있을 이유가 없다 */
+export function closeNotify() {
+  try { pageNotice?.close(); } catch { /* 이미 닫힘 */ }
+  pageNotice = null;
+  try {
+    navigator.serviceWorker?.getRegistration?.('/')
+      ?.then((reg) => reg?.getNotifications?.({ tag: NOTIFY_TAG }))
+      ?.then((list) => { for (const n of list || []) n.close(); })
+      ?.catch(() => {});
+  } catch { /* 알림 없음 */ }
 }
 
 /**
