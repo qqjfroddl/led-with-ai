@@ -232,10 +232,11 @@ test('실시간 알림: 답하는 순간 같은 사용자의 다른 창에 방�
   sA.openChannel(); sB.openChannel();
   const hints = [];
   sB.onRemoteHint((h) => hints.push(h));
-  on(A, () => sA.saveRunning({ ...RUN('ft-rt', 'done'), hushed: true }));
-  assert.deepEqual(hints.at(-1), { id: 'ft-rt', status: 'done', hushed: true }, '소리 멈추기가 곧바로 전해진다');
+  const hushed = { ...RUN('ft-rt', 'done'), hushed: true };
+  on(A, () => sA.saveRunning(hushed));
+  assert.deepEqual(hints.at(-1), { id: 'ft-rt', status: 'done', hushed: true, endAt: hushed.endAt }, '소리 멈추기가 곧바로 전해진다(끝 시각 포함 — 멈춤·재개 판정용)');
   on(A, () => sA.clearRunning());
-  assert.deepEqual(hints.at(-1), { id: null, status: null, hushed: false }, '다 끝났어요(비움)도 곧바로');
+  assert.deepEqual(hints.at(-1), { id: null, status: null, hushed: false, endAt: null }, '다 끝났어요(비움)도 곧바로');
   globalThis.localStorage = B.storage;
   await new Promise((r) => setTimeout(r, 450));
   assert.equal(B.local.loadRunning(), null, '그 뒤 DB에서 받아 상태도 맞춘다');

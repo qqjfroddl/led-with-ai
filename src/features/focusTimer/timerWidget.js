@@ -72,6 +72,7 @@ export function initFocusTimer(o = {}) {
     cancelBeep: null,
     cancelWake: null,  // 끝나는 순간 화면을 깨우는 오디오 노드(백그라운드에서도 알림이 제때 뜨게)
     ring: null,        // 지금 울리는 소리(반복이면 30초) 멈춤 함수
+    answered: new Set(), // 다른 창·기기에서 이미 답한(비움·바꿈) 타이머 id — 이 창이 늦게 끝 처리해도 울리지 않는다
     soundOpen: false,  // 소리 설정 창
     popEl: null,       // ▶ 시간 고르기 팝업
     listeners: [],
@@ -252,6 +253,9 @@ function stopRing() {
 /** 끝까지 했다 (live=화면이 열린 채로 끝남 → 소리·진동·제목) */
 function finish({ live }) {
   const run = S.run;
+  // 다른 창·기기에서 이미 답한 타이머다(n분 더·그만·다 끝났어요). 이 창은 화면 시계가 늦어(뒤에 깔린 탭·폰) 이제야 끝을 처리하는 것 —
+  // 여기서 울리면 답한 뒤 1~2초 소리가 또 난다(2026-12-11 「10분 더 눌렀는데 또 1~2초」). 쌓지도, DB를 덮지도 않고 최신 상태만 받는다
+  if (S.answered.has(run.id)) { dropAnswered(); return; }
   const done = finishRun(run);
   // 다른 탭이 먼저 처리했으면 두 번 쌓지 않는다
   const cur = S.store.loadRunning();
@@ -287,12 +291,32 @@ function onRemoteAnswer(h) {
   // 도는 중(이 창은 아직 끝 처리 전): 같은 타이머가 비워졌거나 다른 타이머가 됐을 때만 — 「끝남」은 다른 창이 먼저 끝낸 것뿐이다
   const answered = h.id !== r.id || h.hushed === true
     || (r.status === 'done' ? h.status !== 'done' : h.status !== 'done' && h.status !== 'running');
-  if (!answered) return;
+  if (!answered) {
+    // 같은 타이머를 다른 곳에서 멈췄거나 다시 시작해 끝 시각이 바뀌었다 — 옛 끝 시각에 예약한 소리를 지금 지운다(새 예약은 곧 받는 상태로)
+    const moved = r.status === 'running' && h.id === r.id && (h.status === 'paused' || (h.status === 'running' && Number.isFinite(h.endAt) && h.endAt !== r.endAt));
+    if (moved) { S.cancelBeep?.(); S.cancelBeep = null; }
+    return;
+  }
   stopRing();
   closeNotify();
-  if (r.status === 'running' && S.cancelBeep?.isRinging?.() && !S.cancelBeep.isPending?.()) { S.cancelBeep(); S.cancelBeep = null; } // 이 창은 아직 끝 처리 전인데 예약 소리가 울리는 중
+  if (r.status === 'running') {
+    // 이 창은 아직 끝 처리 전 — 예약 소리(울리는 중이든 아직이든)를 지우고, 늦게 끝 처리가 와도 울리지 않게 표시한다
+    S.answered.add(r.id);
+    S.cancelBeep?.(); S.cancelBeep = null;
+    S.cancelWake?.(); S.cancelWake = null;
+  }
   stopBlink();
   rerenderAll();
+}
+
+/** 다른 곳에서 답한 타이머를 이 창에서 조용히 내려놓는다 — 최신 상태는 저장소가 곧 받아 온다 */
+function dropAnswered() {
+  stopRing();
+  S.cancelBeep?.(); S.cancelBeep = null;
+  S.cancelWake?.(); S.cancelWake = null;
+  S.run = null;
+  rerenderAll();
+  Promise.resolve(S.store.syncRunning?.()).catch(() => {});
 }
 
 /** 이 창이 울리는 동안 다른 창·기기의 「다 끝났어요·닫기·소리 멈추기」를 1초마다 받는다(DB 저장소일 때만) */

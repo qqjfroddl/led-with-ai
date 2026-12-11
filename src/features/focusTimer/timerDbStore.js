@@ -195,7 +195,7 @@ export function createDbStore({ supabase, userId, isNotMigrated = () => false, l
   }
   function announce(run) {
     if (!chan || !chanReady) return;
-    const payload = { id: run?.id ?? null, status: run?.status ?? null, hushed: run?.hushed === true };
+    const payload = { id: run?.id ?? null, status: run?.status ?? null, hushed: run?.hushed === true, endAt: Number.isFinite(run?.endAt) ? run.endAt : null };
     try { Promise.resolve(chan.send({ type: 'broadcast', event: 'run', payload })).catch(() => {}); } catch { /* 무시 */ }
   }
 

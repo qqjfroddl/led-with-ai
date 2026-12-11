@@ -5,6 +5,7 @@ import {
   initFocusTimer, mountWidget, spentBadgeHtml, playButtonHtml, refreshNow, getDayTotal, formatMinutes,
 } from './index.js';
 import { esc } from './timerWidget.js';
+import { createLocalStore } from './timerStore.js';
 
 const OFFSET_KEY = 'ft-demo-offset';
 const DONE_KEY = 'ft-demo-done';
@@ -89,7 +90,12 @@ export async function renderDemo() {
   <nav class="demo-tabbar" aria-label="하단 탭(가짜)"><span>오늘</span><span>계획</span><span>목표</span><span>성찰</span></nav>`;
 
   async function onMount() {
+    // 시험용: 다른 창·기기의 실시간 알림을 흉내 낸다(window.__ft.hint({ id, status, hushed, endAt }))
+    const store = createLocalStore();
+    let hintFn = null;
+    store.onRemoteHint = (fn) => { hintFn = fn; };
     initFocusTimer({
+      store,
       now: () => Date.now() + offset,
       getTargets: () => [...TODOS, ...ROUTINES].filter((t) => !done.has(t.id)),
       onComplete: (target) => {
@@ -117,7 +123,7 @@ export async function renderDemo() {
         location.reload();
       }
     });
-    window.__ft = { refreshNow, getOffset: () => offset };
+    window.__ft = { refreshNow, getOffset: () => offset, hint: (h) => hintFn?.(h), running: () => store.loadRunning() };
   }
 
   return { html, onMount };
