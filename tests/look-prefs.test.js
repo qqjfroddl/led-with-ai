@@ -98,6 +98,20 @@ test('moveCard: 꺼 둔 카드는 건너뛴다', () => {
   assert.deepEqual(layoutCards(m).L, ['refl', 'routine']);
 });
 
+test('moveCard: 한 줄 화면(세로 폰)에서는 왼쪽·오른쪽 자리와 상관없이 한 칸씩', () => {
+  const order = (l) => layoutCards(l, { cols: 1 }).L;
+  // 위에 오른쪽 줄 카드(할일)만 있어도 「오늘의 문장」(왼쪽)이 올라간다 — 2026-12-15 소장님 제보
+  let l = placeCard(placeCard(normalizeLook(null), 'quote', 'L', 'routine'), 'todo', 'R', 'quote');
+  assert.deepEqual(order(l), ['todo', 'quote', 'routine', 'timer', 'refl']);
+  l = moveCard(l, 'quote', -1, { cols: 1 });
+  assert.deepEqual(order(l), ['quote', 'todo', 'routine', 'timer', 'refl']);
+  // 맨 위에서는 그대로, 내려갈 때도 한 칸씩
+  assert.deepEqual(order(moveCard(l, 'quote', -1, { cols: 1 })), order(l));
+  assert.deepEqual(order(moveCard(l, 'quote', 1, { cols: 1 })), ['todo', 'quote', 'routine', 'timer', 'refl']);
+  // 왼쪽·오른쪽 자리는 그대로 남는다(가로로 돌리거나 컴퓨터 폭이면 다시 쓰인다)
+  assert.equal(l.cards.find((c) => c.id === 'quote').col, 'L');
+});
+
 test('timerPlay: 기본 켬, false만 끔 — 타이머 카드와 따로', () => {
   assert.equal(normalizeLook(null).timerPlay, true);
   assert.equal(normalizeLook({ timerPlay: false }).timerPlay, false);

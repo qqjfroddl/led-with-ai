@@ -3,7 +3,7 @@
 import '../styles/shell.css';
 import { THEMES, readSavedTheme, isDarkActive } from '../theme.js';
 import {
-  ACCENTS, CHECKS, CARDS, COL_LABEL, readLook, saveLook, setLook, setCard, moveCard, accentVars, clampSide, SIDE_DEFAULT,
+  ACCENTS, CHECKS, CARDS, COL_LABEL, readLook, saveLook, setLook, setCard, moveCard, accentVars, clampSide, SIDE_DEFAULT, effectiveCols,
 } from './lookPrefs.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { mountPushPanel } from '../features/push/pushPanel.js';
@@ -162,8 +162,9 @@ function onDocClick(e) {
   if (card) {
     const { cardAct: act, card: id } = card.dataset;
     const c = look.cards.find((x) => x.id === id);
-    if (act === 'up') update(moveCard(look, id, -1));
-    else if (act === 'down') update(moveCard(look, id, 1));
+    const cols = effectiveCols(look, window.innerWidth); // 눈에 보이는 칸 수 기준으로 옮긴다(세로 폰은 늘 한 줄)
+    if (act === 'up') update(moveCard(look, id, -1, { cols }));
+    else if (act === 'down') update(moveCard(look, id, 1, { cols }));
     else if (act === 'col') update(setCard(look, id, { col: { L: 'R', R: 'W', W: 'L' }[c.col] || 'L' })); // 왼쪽 → 오른쪽 → 한 줄 전체
     else if (act === 'show') update(setCard(look, id, { show: !c.show }));
     else if (act === 'fold') update(setCard(look, id, { folded: !c.folded }));

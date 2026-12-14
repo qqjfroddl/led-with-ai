@@ -131,12 +131,14 @@ export function setCard(look, id, patch) {
 
 /** 카드를 위(-1)·아래(+1)로 — 화면에 보이는 순서 기준.
  *  왼쪽·오른쪽 카드는 같은 줄의 카드나 「한 줄 전체」 카드를 넘어간다(다른 줄 카드는 건너뜀).
- *  「한 줄 전체」 카드와 한 줄 배치(cols=1)에서는 보이는 카드 아무거나 하나를 넘어간다. 꺼 둔 카드는 늘 건너뛴다 */
-export function moveCard(look, id, dir) {
+ *  「한 줄 전체」 카드와 한 줄 배치(cols=1)에서는 보이는 카드 아무거나 하나를 넘어간다. 꺼 둔 카드는 늘 건너뛴다.
+ *  cols = 지금 화면의 실제 칸 수(effectiveCols). 세로 폰은 컴퓨터 설정이 두 줄이어도 늘 한 줄이라,
+ *  설정값으로 옮기면 위에 다른 줄 카드만 있을 때 ↑가 먹지 않는다(2026-12-15 소장님 제보). 안 주면 컴퓨터 설정 */
+export function moveCard(look, id, dir, { cols } = {}) {
   const cards = look.cards.slice();
   const i = cards.findIndex((c) => c.id === id);
   if (i < 0) return normalizeLook(look);
-  const col = look.cols === 1 || cards[i].col === 'W' ? null : cards[i].col;
+  const col = (cols ?? look.cols) === 1 || cards[i].col === 'W' ? null : cards[i].col;
   const passes = (c) => c.show && (!col || c.col === col || c.col === 'W');
   let j = i + dir;
   while (j >= 0 && j < cards.length && !passes(cards[j])) j += dir;
