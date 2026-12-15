@@ -1,0 +1,10 @@
+{
+  // 인생관리 앱 폰 알림 발송(1분마다) — 버셀 api/push-tick을 그대로 옮긴 워커
+  "name": "led-push-tick",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "placement": { "mode": "targeted", "region": "aws:ap-northeast-2" },
+  "observability": { "enabled": true },
+  "vars": { "SUPABASE_URL": "https://feofxqkwxxxpqtmzqbnk.supabase.co", "VAPID_SUBJECT": "https://led-with-ai.vercel.app" }
+}
