@@ -1,5 +1,5 @@
 // 타이머가 끝났을 때의 신호 (2026-11-29, 장준식) — 화면이 열려 있을 때만 의미가 있다.
-// 소리: Web Audio로 만든 4가지(종류·크기·한 번/반복 30초). 오디오 파일을 받지 않는다(요청 0, 용량 0).
+// 소리: Web Audio로 만든 4가지(종류·크기·한 번/반복 10초·30초). 오디오 파일을 받지 않는다(요청 0, 용량 0).
 //   브라우저는 사용자 동작 없이 소리를 못 낸다 → 시작 버튼을 누를 때 unlockAudio()로 미리 깨워 둔다.
 // 진동: navigator.vibrate가 있을 때만 (iOS 사파리는 없다).
 // 탭 제목: 다른 탭을 보고 있어도 알 수 있게 깜빡인다. 화면으로 돌아오거나 답하면 멈춘다.
@@ -14,10 +14,11 @@ export const SOUNDS = [
   { id: 'chime', label: '실로폰' },
   { id: 'soft', label: '부드럽게' },
 ];
-/** 반복: 누를 때까지, 최대 30초 · 2.5초 간격 (소장님 피드백 1-a) */
-export const REPEAT_MAX_MS = 30_000;
+/** 반복: 누를 때까지, 10초 또는 30초 · 2.5초 간격 (소장님 피드백 1-a, 10초는 2026-12-17 추가) */
+export const REPEAT_CHOICES_MS = [10_000, 30_000];
+export const REPEAT_MAX_MS = 30_000; // 가장 긴 반복 — 이전 설정(반복=30초)의 기본값
 export const REPEAT_EVERY_MS = 2_500;
-export const DEFAULT_SOUND = Object.freeze({ type: 'beep', volume: 70, repeat: false });
+export const DEFAULT_SOUND = Object.freeze({ type: 'beep', volume: 70, repeat: false, repeatMs: REPEAT_MAX_MS });
 
 /** 저장값을 믿지 않고 정상 모양으로. volume 0~100(0 = 소리 끔) */
 export function normalizeSound(raw) {
@@ -27,14 +28,22 @@ export function normalizeSound(raw) {
     type: SOUNDS.some((x) => x.id === r.type) ? r.type : DEFAULT_SOUND.type,
     volume: Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : DEFAULT_SOUND.volume,
     repeat: r.repeat === true,
+    // 반복 길이. 예전 저장값에는 없으니 30초 — 이미 반복을 쓰던 기기는 그대로 30초
+    repeatMs: REPEAT_CHOICES_MS.includes(Number(r.repeatMs)) ? Number(r.repeatMs) : REPEAT_MAX_MS,
   };
 }
 
-/** 울릴 시점(초) 목록 — 한 번이면 [0], 반복이면 30초 안에서 2.5초마다 */
-export function ringOffsets(repeat) {
+/** 끝난 뒤 소리가 나는 시간(ms) — 한 번이면 소리 한 번 길이(약 2.5초) */
+export function ringSpanMs(sound) {
+  const s = normalizeSound(sound);
+  return s.repeat ? s.repeatMs : REPEAT_EVERY_MS;
+}
+
+/** 울릴 시점(초) 목록 — 한 번이면 [0], 반복이면 repeatMs(10초·30초) 안에서 2.5초마다 */
+export function ringOffsets(repeat, repeatMs = REPEAT_MAX_MS) {
   if (!repeat) return [0];
   const out = [];
-  for (let t = 0; t < REPEAT_MAX_MS; t += REPEAT_EVERY_MS) out.push(t / 1000);
+  for (let t = 0; t < repeatMs; t += REPEAT_EVERY_MS) out.push(t / 1000);
   return out;
 }
 
@@ -86,7 +95,7 @@ function voice(type, out, nodes, t0, k) {
 }
 
 /**
- * t0(오디오 시계 초)부터 설정대로 울린다. 반복이면 30초치를 한꺼번에 예약 —
+ * t0(오디오 시계 초)부터 설정대로 울린다. 반복이면 10초·30초치를 한꺼번에 예약 —
  * 백그라운드 탭에서 setTimeout은 늦어도 오디오 시계는 제때 간다. 돌려주는 함수로 언제든 멈춘다.
  */
 function ringAt(t0, sound) {
@@ -97,8 +106,8 @@ function ringAt(t0, sound) {
   master.gain.value = 1;
   master.connect(ctx.destination);
   const nodes = [];
-  for (const off of ringOffsets(s.repeat)) voice(s.type, master, nodes, t0 + off, k);
-  const last = t0 + ringOffsets(s.repeat).at(-1) + 1.8;
+  for (const off of ringOffsets(s.repeat, s.repeatMs)) voice(s.type, master, nodes, t0 + off, k);
+  const last = t0 + ringOffsets(s.repeat, s.repeatMs).at(-1) + 1.8;
   const stop = () => {
     try { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(0, ctx.currentTime); } catch { /* 이미 끝남 */ }
     nodes.forEach((n) => { try { n.stop(); } catch { /* 이미 끝남 */ } });

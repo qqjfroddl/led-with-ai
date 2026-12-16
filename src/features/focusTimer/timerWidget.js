@@ -13,7 +13,7 @@ import {
 } from './timerCore.js';
 import { createLocalStore } from './timerStore.js';
 import {
-  unlockAudio, audioReady, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, REPEAT_MAX_MS, vibrate, blinkTitle, stopBlink, notifyIfGranted, closeNotify,
+  unlockAudio, audioReady, ringNow, scheduleRingIn, preview, SOUNDS, normalizeSound, ringSpanMs, vibrate, blinkTitle, stopBlink, notifyIfGranted, closeNotify,
   notifyPermission, askNotifyPermission, scheduleWake,
 } from './timerAlerts.js';
 import { confirmDialog } from '../../utils/confirm.js';
@@ -71,7 +71,7 @@ export function initFocusTimer(o = {}) {
     tickHandle: null,
     cancelBeep: null,
     cancelWake: null,  // 끝나는 순간 화면을 깨우는 오디오 노드(백그라운드에서도 알림이 제때 뜨게)
-    ring: null,        // 지금 울리는 소리(반복이면 30초) 멈춤 함수
+    ring: null,        // 지금 울리는 소리(반복이면 10초·30초) 멈춤 함수
     answered: new Set(), // 다른 창·기기에서 이미 답한(비움·바꿈) 타이머 id — 이 창이 늦게 끝 처리해도 울리지 않는다
     soundOpen: false,  // 소리 설정 창
     popEl: null,       // ▶ 시간 고르기 팝업
@@ -269,7 +269,7 @@ function finish({ live }) {
   // 오디오 시계에 예약해 둔 비프는 보통 제때 이미 울렸다. 아직 안 울렸으면(시계 건너뜀) 취소하고 지금 울린다
   let beepScheduled = !!S.cancelBeep?.scheduled;
   if (beepScheduled && S.cancelBeep.isPending?.()) { S.cancelBeep(); beepScheduled = false; }
-  if (beepScheduled) S.ring = S.cancelBeep; // 이미 울리는 중(반복이면 30초) — 답하면 멈춘다
+  if (beepScheduled) S.ring = S.cancelBeep; // 이미 울리는 중(반복이면 10초·30초) — 답하면 멈춘다
   S.cancelBeep = null;
   if (S.run.hushed) stopRing(); // 다른 창이 먼저 끝내고 「소리 멈추기」까지 눌렀다
   rerenderAll();
@@ -322,7 +322,7 @@ function dropAnswered() {
 /** 이 창이 울리는 동안 다른 창·기기의 「다 끝났어요·닫기·소리 멈추기」를 1초마다 받는다(DB 저장소일 때만) */
 function watchWhileRinging() {
   if (!S?.run || S.run.status !== 'done' || S.run.hushed || !soundOn()) return;
-  const span = (getSound().repeat ? REPEAT_MAX_MS : 2500) + 1500;
+  const span = ringSpanMs(getSound()) + 1500;
   const left = S.run.endAt + span - S.now();
   if (left > 0) S.store.watchRunning?.(left);
 }
@@ -397,7 +397,7 @@ function loadFromStore({ signal }) {
   // 다른 창·기기에서 끝난 타이머를 닫았거나(run 없음·새 타이머) 「소리 멈추기」를 눌렀으면(hushed) 이 창 소리도 멈춘다(2026-12-01)
   if (!run || run.status !== 'done' || run.hushed) { stopRing(); closeNotify(); S.store.unwatchRunning?.(); }
   // 다른 창에서 끝난 타이머 — 그 창이 울리는 동안 이 창에도 「소리 멈추기」를 보였다가, 반복 시간이 지나면 거둔다
-  if (ringingElsewhere()) setTimeout(() => { if (S) rerenderAll(); }, Math.max(0, S.run.endAt + REPEAT_MAX_MS + 1600 - S.now()));
+  if (ringingElsewhere()) setTimeout(() => { if (S) rerenderAll(); }, Math.max(0, S.run.endAt + ringSpanMs(getSound()) + 1600 - S.now()));
   scheduleBeep();
   tick();
   rerenderAll();
@@ -521,8 +521,8 @@ function signalDone(done, { beepScheduled }) {
   // 예약 비프가 없었을 때만 지금 울린다 (예약이 있었으면 이미 제때 울렸다)
   if (soundOn() && !beepScheduled && !done.hushed && !S.run?.hushed) S.ring = ringNow(getSound());
   if (isRinging()) rerenderAll(); // 「소리 멈추기」 버튼을 보이게
-  // 반복은 최대 30초 — 끝나면 「소리 멈추기」 버튼을 거둔다
-  if (getSound().repeat) setTimeout(() => { if (S && S.run?.status === 'done') rerenderAll(); }, REPEAT_MAX_MS + 1500);
+  // 반복(10초·30초)이 끝나면 「소리 멈추기」 버튼을 거둔다
+  if (getSound().repeat) setTimeout(() => { if (S && S.run?.status === 'done') rerenderAll(); }, ringSpanMs(getSound()) + 1500);
   vibrate();
   blinkTitle(`⏰ ${label}`);
   if (notifyAlsoOn()) notifyIfGranted(label, done.target ? '다 끝났으면 체크해 주세요.' : '잠깐 쉬고 다음 일로 넘어가세요.');
@@ -638,10 +638,11 @@ function soundHtml() {
       <div class="ft-presets">${SOUNDS.map((x) => `<button type="button" class="ft-chip" data-ft-act="stype" data-v="${x.id}" aria-pressed="${s.type === x.id}">${x.label}</button>`).join('')}</div>
       <label class="ft-label" for="ft-vol">크기 <span data-ft-live="vol">${s.volume ? `${s.volume}` : '끔'}</span></label>
       <input id="ft-vol" class="ft-range" type="range" min="0" max="100" step="5" value="${s.volume}" data-ft-act="svol" aria-valuetext="${s.volume ? `${s.volume}` : '소리 끔'}">
-      <div class="ft-label">끝날 때</div>
+      <div class="ft-label">끝날 때 <span>반복은 누르면 바로 멈춰요</span></div>
       <div class="ft-presets">
         <button type="button" class="ft-chip" data-ft-act="srep" data-v="0" aria-pressed="${!s.repeat}">한 번만</button>
-        <button type="button" class="ft-chip" data-ft-act="srep" data-v="1" aria-pressed="${s.repeat}">누를 때까지 반복 (최대 30초)</button>
+        <button type="button" class="ft-chip" data-ft-act="srep" data-v="10" aria-pressed="${s.repeat && s.repeatMs === 10_000}" aria-label="10초 동안 반복">10초 반복</button>
+        <button type="button" class="ft-chip" data-ft-act="srep" data-v="30" aria-pressed="${s.repeat && s.repeatMs === 30_000}" aria-label="30초 동안 반복">30초 반복</button>
       </div>
       ${notifyRowHtml()}
       <button type="button" class="ft-check" role="switch" aria-checked="${push}" data-ft-act="spush"><span class="ft-switch" aria-hidden="true"></span>폰 알림도 보내기 <small>꾸미기 › 폰 알림을 켠 기기로</small></button>
@@ -654,13 +655,13 @@ function isRinging() {
 }
 
 /**
- * 같은 타이머를 연 다른 창(앱 창·브라우저 탭·대시보드 안)이 울리는 중일 수 있다 — 끝난 지 반복 시간(30초) 안이고
+ * 같은 타이머를 연 다른 창(앱 창·브라우저 탭·대시보드 안)이 울리는 중일 수 있다 — 끝난 지 반복 시간(10초·30초) 안이고
  * 아직 아무 창에서도 「소리 멈추기」를 안 눌렀으면, 이 창에도 버튼을 보여 여기서 멈출 수 있게 한다(2026-12-01)
  */
 function ringingElsewhere() {
   const r = S?.run;
   if (!r || r.status !== 'done' || r.hushed || !Number.isFinite(r.endAt) || !soundOn()) return false;
-  const span = (getSound().repeat ? REPEAT_MAX_MS : 2500) + 1500;
+  const span = ringSpanMs(getSound()) + 1500;
   const since = S.now() - r.endAt;
   return since >= -1000 && since < span;
 }
@@ -787,7 +788,10 @@ function onWidgetClick(e) {
     const next = setSound({ type: b.dataset.v, volume: getSound().volume || 70 });
     stopRing(); S.ring = preview(next);
     rerenderAll(); refocus(b, `[data-ft-act="stype"][data-v="${b.dataset.v}"]`);
-  } else if (act === 'srep') { setSound({ repeat: b.dataset.v === '1' }); rerenderAll(); refocus(b, `[data-ft-act="srep"][data-v="${b.dataset.v}"]`); }
+  } else if (act === 'srep') {
+    const sec = Number(b.dataset.v); // 0 = 한 번만, 10·30 = 그만큼 반복
+    setSound(sec ? { repeat: true, repeatMs: sec * 1000 } : { repeat: false });
+    rerenderAll(); refocus(b, `[data-ft-act="srep"][data-v="${b.dataset.v}"]`); }
   else if (act === 'snotify') {
     const perm = notifyPermission();
     if (perm === 'denied') return;
