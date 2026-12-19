@@ -7,6 +7,7 @@ import { renderYearly } from './pages/yearly.js';
 import { renderGoals } from './pages/goals.js';
 import { renderPlan } from './pages/plan.js';
 import { renderHelp } from './pages/help.js';
+import { maybeShowWelcome } from './shell/welcomeV2.js';
 import { renderProjects } from './pages/projects.js';
 import { renderRecurring } from './pages/recurring.js';
 import { renderWeekPlan } from './pages/weekPlan.js';
@@ -495,6 +496,7 @@ class Router {
           await result.onMount();
         }
         this.renderIcons();
+        maybeShowWelcome(); // 2.0 첫 접속 안내창 (기기마다 한 번)
       } catch (error) {
         console.error('Route render error:', error);
         app.innerHTML = `<div class="error">오류가 발생했습니다: ${error.message}<br><pre>${error.stack}</pre></div>`;

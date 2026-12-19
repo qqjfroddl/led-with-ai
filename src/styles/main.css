@@ -1516,6 +1516,13 @@ html.is-dark .confirm::backdrop { background: rgba(0,0,0,.6); }
   .confirm-actions button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .confirm[open] { animation: none; } }
+/* 2.0 첫 접속 안내창 (welcomeV2.js) — .confirm 위에 목록만 덧붙인다 */
+.confirm.welcome { width: min(480px, calc(100vw - 2rem)); }
+.welcome .confirm-box { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.welcome-h { margin: 0.4rem 0 0; font-size: 0.9rem; font-weight: 700; color: var(--t-text, #2A2622); }
+.welcome-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.45rem; color: var(--t-text2, #574E45); font-size: 0.93rem; line-height: 1.55; }
+.welcome-list b { color: var(--t-text, #2A2622); }
+.welcome-note { font-size: 0.88rem; }
 } /* @layer base */
 
 /* ============================================================
