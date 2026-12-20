@@ -6,7 +6,7 @@ import '../styles/help.css';
 
 // ── 영상 자리 ─────────────────────────────────────────────
 // 유튜브 사용법 영상: 영상 ID(예: 'dQw4w9WgXcQ')만 넣으면 맨 위에 나온다. null이면 「준비 중」 자리.
-export const YOUTUBE_ID = null;
+export const YOUTUBE_ID = 'xrHv5Z-Lloc'; // 「인생관리AI앱 2.0, 처음 쓰는 분을 위한 2분 소개」(12/20 소장님). 안내창 「영상으로 보기」(welcomeV2.js VIDEO_URL)와 같은 영상
 
 // 짧은 클립(소리 없는 반복 영상, MP4 권장). src에 파일 경로(예: '/help/routine.mp4')를 넣으면 재생된다.
 // null이면 「영상 준비 중」 회색 자리. phone: true면 세로(폰) 비율 자리.

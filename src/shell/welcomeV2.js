@@ -4,7 +4,7 @@
 // VIDEO_URL 이 있으면 「영상으로 보기」 버튼이 나타난다. 비우면 버튼이 사라진다.
 
 export const WELCOME_KEY = 'led-welcome-v2-seen';
-const VIDEO_URL = 'https://www.youtube.com/watch?v=uAN_yIiXQxg'; // 2편: 1.0을 써 오신 분용(1분 41초, @인생관리 공개, 12/20 도영)
+const VIDEO_URL = 'https://www.youtube.com/watch?v=xrHv5Z-Lloc'; // 「처음 쓰는 분을 위한 2분 소개」(@인생관리, 12/20 소장님 — 소리 바꾼 재업로드본). 사용 방법 맨 위 영상(help.js YOUTUBE_ID)과 같은 영상
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10l-5 3.7L16.6 20 12 16.6 7.4 20 9 13.7 4 10l6.1-1.2z"/></svg>';
 
