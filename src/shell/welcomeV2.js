@@ -1,10 +1,10 @@
 // 2.0 첫 접속 안내창 (2026-12-19, 장준식) — 1.0 → 2.0 정본 전환 때 기존 사용자에게 달라진 점을 한 번 알린다.
 // 문구는 소장님 확정본(12/19). 기기마다 한 번: 어느 버튼으로 닫든 localStorage에 표시하고 다시 띄우지 않는다.
 // 박소장 대시보드 안(is-embed)에서는 띄우지 않는다. 스타일은 main.css .confirm 을 그대로 쓰고 .welcome 만 덧붙인다.
-// 영상이 생기면 VIDEO_URL 에 주소를 넣으면 「영상으로 보기」 버튼이 나타난다(도영 제작 예정).
+// VIDEO_URL 이 있으면 「영상으로 보기」 버튼이 나타난다. 비우면 버튼이 사라진다.
 
 export const WELCOME_KEY = 'led-welcome-v2-seen';
-const VIDEO_URL = '';
+const VIDEO_URL = 'https://www.youtube.com/watch?v=uAN_yIiXQxg'; // 2편: 1.0을 써 오신 분용(1분 41초, @인생관리 공개, 12/20 도영)
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10l-5 3.7L16.6 20 12 16.6 7.4 20 9 13.7 4 10l6.1-1.2z"/></svg>';
 
