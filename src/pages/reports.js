@@ -1,5 +1,6 @@
 // 주간 리포트 페이지
 import { toast } from '../utils/toast.js';
+import { checkAiDailyLimit, noteAiDaily, aiFailToast } from '../utils/aiQuota.js';
 import { mountWeekReview } from '../features/reviewCalendar/reviewCalendar.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
@@ -207,6 +208,7 @@ async function generateAIReflection(weekStart) {
     );
     
     const responseData = await response.json();
+    checkAiDailyLimit(response, responseData); // 하루 10번 다 썼으면 작은 알림 후 멈춤
     
     if (!response.ok) {
       console.error('Edge Function error response:', responseData);
@@ -308,6 +310,7 @@ async function generateAIReflection(weekStart) {
     if (!responseData.content_md) {
       throw new Error('AI 성찰 생성 결과가 없습니다.');
     }
+    noteAiDaily(responseData); // 「AI · 오늘 n번 남았어요」(새로 읽은 뒤에도 한 번 더)
     
     // 성공 시 페이지 새로고침하여 결과 표시
     toast('AI 성찰이 생성되었습니다!');
@@ -315,7 +318,7 @@ async function generateAIReflection(weekStart) {
     
   } catch (error) {
     console.error('Error generating AI reflection:', error);
-    toast('AI 성찰 생성 중 오류가 발생했습니다: ' + error.message);
+    aiFailToast('AI 성찰 생성 중 오류가 발생했습니다: ', error);
     throw error;
   }
 }

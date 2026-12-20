@@ -1,5 +1,6 @@
 // 월간 리포트 페이지
 import { toast } from '../utils/toast.js';
+import { checkAiDailyLimit, noteAiDaily, aiFailToast } from '../utils/aiQuota.js';
 import { mountMonthReview } from '../features/reviewCalendar/reviewCalendar.js';
 import { mountBlockMonthReview } from '../features/blockMonthReview/blockMonthReview.js';
 import { supabase } from '../config/supabase.js';
@@ -266,6 +267,7 @@ async function generateAIReflection(monthStart) {
     );
     
     const responseData = await response.json();
+    checkAiDailyLimit(response, responseData); // 하루 10번 다 썼으면 작은 알림 후 멈춤
     
     if (!response.ok) {
       console.error('Edge Function error response:', responseData);
@@ -314,6 +316,7 @@ async function generateAIReflection(monthStart) {
     if (!responseData.content_md) {
       throw new Error('AI 성찰 생성 결과가 없습니다.');
     }
+    noteAiDaily(responseData); // 「AI · 오늘 n번 남았어요」(새로 읽은 뒤에도 한 번 더)
     
     // 성공 시 페이지 새로고침하여 결과 표시
     toast('AI 성찰이 생성되었습니다!');

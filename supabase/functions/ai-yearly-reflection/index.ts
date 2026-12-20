@@ -18,6 +18,43 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, content-type, x-client-info, apikey',
 };
 
+// @daily-cap-start — 하루 AI 공용 상한(2026-12-21 소장님): 모든 AI 기능을 합쳐 한 사람 하루 10번, 관리자는 제한 없음(횟수는 셈).
+// 대시보드에서 함수별로 배포하므로 _shared 대신 6개 함수에 같은 블록을 둔다 — tests/ai-daily-cap.test.js가 여섯 벌이 같은지 검사한다.
+const AI_DAILY_LIMIT = 10;
+const AI_DAILY_SCOPE = 'ai_daily'; // ai_usage_counters.period_key = 서울 날짜 YYYY-MM-DD
+function aiSeoulDay(d: Date = new Date()): string { return new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10); }
+async function aiDailyRead(supabase: any, userId: string, day: string): Promise<number> {
+  const { data } = await supabase.from('ai_usage_counters').select('count')
+    .eq('user_id', userId).eq('scope', AI_DAILY_SCOPE).eq('period_key', day).maybeSingle();
+  return data?.count || 0;
+}
+/** AI를 부르기 전에: 다 썼으면 blocked */
+async function aiDailyCheck(supabase: any, userId: string) {
+  const day = aiSeoulDay();
+  const [used, prof] = await Promise.all([
+    aiDailyRead(supabase, userId, day),
+    supabase.from('profiles').select('role').eq('id', userId).maybeSingle(),
+  ]);
+  const unlimited = prof?.data?.role === 'admin';
+  return { day, used, unlimited, blocked: !unlimited && used >= AI_DAILY_LIMIT };
+}
+/** AI가 성공한 뒤에만 한 번 센다 — 응답에 그대로 싣는 값 */
+async function aiDailyTake(supabase: any, userId: string, cap: { day: string; unlimited: boolean }) {
+  const used = (await aiDailyRead(supabase, userId, cap.day)) + 1; // 그 사이 다른 기기에서 쓴 것까지 다시 읽어 센다
+  await supabase.from('ai_usage_counters').upsert(
+    { user_id: userId, scope: AI_DAILY_SCOPE, period_key: cap.day, count: used },
+    { onConflict: 'user_id,scope,period_key' },
+  );
+  return { limit: AI_DAILY_LIMIT, used, remaining: cap.unlimited ? null : Math.max(0, AI_DAILY_LIMIT - used) };
+}
+function aiDailyBlocked(cap: { used: number }, headers: Record<string, string>) {
+  return new Response(JSON.stringify({
+    error: 'daily_limit', limit: AI_DAILY_LIMIT, used: cap.used, remaining: 0,
+    message: `오늘 AI는 ${AI_DAILY_LIMIT}번까지 쓸 수 있어요. 내일 다시 써 보세요.`,
+  }), { status: 429, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+// @daily-cap-end
+
 serve(async (req) => {
   try {
     // CORS 헤더 - OPTIONS 요청 처리
@@ -83,6 +120,10 @@ serve(async (req) => {
         );
       }
     }
+
+    // 하루 AI 상한(모든 AI 합쳐 10번) — 다 썼으면 AI를 부르지 않는다
+    const aiCap = await aiDailyCheck(supabase, user.id);
+    if (aiCap.blocked) return aiDailyBlocked(aiCap, corsHeaders);
 
     // 요청 본문 파싱
     const body: RequestBody = await req.json();
@@ -298,10 +339,13 @@ serve(async (req) => {
         { onConflict: 'user_id,scope,period_key' }
       );
 
+    const aiDaily = await aiDailyTake(supabase, user.id, aiCap);
+
     // 성공 응답
     return new Response(
       JSON.stringify({
         success: true,
+        ai_daily: aiDaily,
         year,
         content_md: contentMd,
         model: usedModel,

@@ -1,4 +1,5 @@
 import { toast } from '../utils/toast.js';
+import { checkAiDailyLimit, noteAiDaily } from '../utils/aiQuota.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
@@ -2525,7 +2526,9 @@ export async function renderGoals() {
           const result = await response.json();
 
           if (!response.ok) {
-            if (response.status === 429) {
+            if (response.status === 429 && result.error === 'daily_limit') {
+              try { checkAiDailyLimit(response, result); } catch { /* 작은 알림으로 이미 알림 */ }
+            } else if (response.status === 429) {
               toast(`레이트리밋에 도달했습니다.\n\n${result.error}\n\n다음 달에 다시 시도해주세요.`);
             } else {
               toast(`피드백 생성 중 오류가 발생했습니다.\n\n${result.error || '알 수 없는 오류'}`);
@@ -2534,6 +2537,7 @@ export async function renderGoals() {
           }
 
           if (result.success && result.feedback) {
+            noteAiDaily(result); // 「AI · 오늘 n번 남았어요」
             // 피드백 표시
             displayYearlyGoalFeedback({
               original: { self_dev: selfDev, relationship: relationship, work_finance: workFinance },
@@ -3426,6 +3430,7 @@ export async function renderGoals() {
           );
 
           const responseData = await response.json();
+          checkAiDailyLimit(response, responseData); // 하루 10번 다 썼으면 작은 알림 후 멈춤
 
           if (!response.ok) {
             console.error('Edge Function error response:', responseData);
@@ -3436,6 +3441,7 @@ export async function renderGoals() {
           if (!responseData.plan_content) {
             throw new Error('AI 제안 생성 결과가 없습니다.');
           }
+          noteAiDaily(responseData); // 「AI · 오늘 n번 남았어요」
 
           // 생성된 plan_content를 monthlyPlan에 반영
           monthlyPlan.plan_content = responseData.plan_content;
@@ -3453,7 +3459,7 @@ export async function renderGoals() {
 
         } catch (error) {
           console.error('[AI Monthly Plan Generation Failed]', error);
-          toast(`AI 제안 생성 중 오류가 발생했습니다:\n\n${error.message}\n\n다시 시도해주세요.`);
+          if (!error?.aiDailyLimit) toast(`AI 제안 생성 중 오류가 발생했습니다:\n\n${error.message}\n\n다시 시도해주세요.`);
           document.getElementById('monthly-plans-loading').style.display = 'none';
         }
       }

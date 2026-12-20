@@ -42,7 +42,7 @@ function dismiss(el) {
 /**
  * @param {string} message 표시할 문구
  * @param {'success'|'error'|'warn'|'info'} [type] 생략하면 문구로 추정
- * @param {{duration?: number}} [opts]
+ * @param {{duration?: number, mini?: boolean}} [opts]
  */
 export function toast(message, type, opts = {}) {
   if (typeof document === 'undefined') return;
@@ -51,7 +51,7 @@ export function toast(message, type, opts = {}) {
   while (host.children.length >= MAX_VISIBLE) host.firstElementChild.remove();
 
   const el = document.createElement('div');
-  el.className = 'toast';
+  el.className = opts.mini ? 'toast is-mini' : 'toast'; // mini: 하루 AI 횟수처럼 잠깐 알아만 두면 되는 것
   el.dataset.type = kind;
   el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   el.innerHTML = `${ICONS[kind]}<span class="toast-text"></span>`;

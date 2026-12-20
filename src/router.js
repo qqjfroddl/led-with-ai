@@ -8,6 +8,7 @@ import { renderGoals } from './pages/goals.js';
 import { renderPlan } from './pages/plan.js';
 import { renderHelp } from './pages/help.js';
 import { maybeShowWelcome } from './shell/welcomeV2.js';
+import { flushAiDailyNote } from './utils/aiQuota.js';
 import { renderProjects } from './pages/projects.js';
 import { renderRecurring } from './pages/recurring.js';
 import { renderWeekPlan } from './pages/weekPlan.js';
@@ -497,6 +498,7 @@ class Router {
         }
         this.renderIcons();
         maybeShowWelcome(); // 2.0 첫 접속 안내창 (기기마다 한 번)
+        flushAiDailyNote(); // 방금 쓴 AI의 「오늘 n번 남았어요」— 성찰은 성공하자마자 새로 읽는다
       } catch (error) {
         console.error('Route render error:', error);
         app.innerHTML = `<div class="error">오류가 발생했습니다: ${error.message}<br><pre>${error.stack}</pre></div>`;

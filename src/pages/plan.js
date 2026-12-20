@@ -671,7 +671,7 @@ async function aiSuggest(btn) {
   list.innerHTML = picks.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x.line)}" data-replaces="${esc(x.replaces || '')}" aria-pressed="false">${x.replaces ? `<small class="plan-ai-was">「${esc(x.replaces)}」 →</small> ` : ''}${esc(x.line)}</button>`).join('');
   const how = kind === 'plan' ? (r.review ? '누르면 그 줄을 바꾸거나(→ 표시) 새 줄로 더합니다' : '누르면 계획에 한 줄씩 더해집니다')
     : r.review ? '적어 둔 목표를 다듬은 안입니다. 골라서 내 말로 고쳐 쓰세요' : '골라서 내 말로 고쳐 쓰세요';
-  note.textContent = `${how}${r.remaining != null ? ` · 오늘 ${r.remaining}번 더` : r.used != null ? ` · 오늘 ${r.used}번째` : ''}`;
+  note.textContent = how; // 남은 횟수는 작은 알림(aiQuota.noteAiDaily)으로 — 모든 AI 공용 하루 10번
   btn.lastChild.textContent = '다른 후보';
 }
 

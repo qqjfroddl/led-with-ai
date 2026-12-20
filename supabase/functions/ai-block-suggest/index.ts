@@ -1,6 +1,6 @@
 // Supabase Edge Function: 9블록 AI 추천 (인생관리 2.0, 2026-11-30)
 // kind: meaning(의미 한 줄 — 모습·이유·사람형) | goal(올해 목표) | plan(이번 달 실천계획 행동). 후보 3개만 돌려주고 저장은 사람이 한다.
-// 문장 기준: 세중 회신 2026-11-30(책 Ch04 영역 질문 · 브랜드 금지어). 하루 10회 상한(ai_usage_counters scope='block_suggest').
+// 문장 기준: 세중 회신 2026-11-30(책 Ch04 영역 질문 · 브랜드 금지어). 하루 상한은 모든 AI 합쳐 10번(scope='ai_daily', 2026-12-21). block_suggest는 통계용.
 // 배포: Supabase 대시보드 › Edge Functions(또는 `supabase functions deploy ai-block-suggest`). 비밀: GEMINI_API_KEY(기존)
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -9,7 +9,6 @@ const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
 const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 내려감(2026-11-30 404 확인)
 const PROMPT_VERSION = 'block_suggest_v5'; // v5: 써 둔 초안이 있으면 평가 + 다듬은 안(2026-12-01 소장님 요청)
-const DAILY_LIMIT = 10;
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -193,6 +192,43 @@ function seoulDay(now: Date) {
 }
 // @rules-end
 
+// @daily-cap-start — 하루 AI 공용 상한(2026-12-21 소장님): 모든 AI 기능을 합쳐 한 사람 하루 10번, 관리자는 제한 없음(횟수는 셈).
+// 대시보드에서 함수별로 배포하므로 _shared 대신 6개 함수에 같은 블록을 둔다 — tests/ai-daily-cap.test.js가 여섯 벌이 같은지 검사한다.
+const AI_DAILY_LIMIT = 10;
+const AI_DAILY_SCOPE = 'ai_daily'; // ai_usage_counters.period_key = 서울 날짜 YYYY-MM-DD
+function aiSeoulDay(d: Date = new Date()): string { return new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10); }
+async function aiDailyRead(supabase: any, userId: string, day: string): Promise<number> {
+  const { data } = await supabase.from('ai_usage_counters').select('count')
+    .eq('user_id', userId).eq('scope', AI_DAILY_SCOPE).eq('period_key', day).maybeSingle();
+  return data?.count || 0;
+}
+/** AI를 부르기 전에: 다 썼으면 blocked */
+async function aiDailyCheck(supabase: any, userId: string) {
+  const day = aiSeoulDay();
+  const [used, prof] = await Promise.all([
+    aiDailyRead(supabase, userId, day),
+    supabase.from('profiles').select('role').eq('id', userId).maybeSingle(),
+  ]);
+  const unlimited = prof?.data?.role === 'admin';
+  return { day, used, unlimited, blocked: !unlimited && used >= AI_DAILY_LIMIT };
+}
+/** AI가 성공한 뒤에만 한 번 센다 — 응답에 그대로 싣는 값 */
+async function aiDailyTake(supabase: any, userId: string, cap: { day: string; unlimited: boolean }) {
+  const used = (await aiDailyRead(supabase, userId, cap.day)) + 1; // 그 사이 다른 기기에서 쓴 것까지 다시 읽어 센다
+  await supabase.from('ai_usage_counters').upsert(
+    { user_id: userId, scope: AI_DAILY_SCOPE, period_key: cap.day, count: used },
+    { onConflict: 'user_id,scope,period_key' },
+  );
+  return { limit: AI_DAILY_LIMIT, used, remaining: cap.unlimited ? null : Math.max(0, AI_DAILY_LIMIT - used) };
+}
+function aiDailyBlocked(cap: { used: number }, headers: Record<string, string>) {
+  return new Response(JSON.stringify({
+    error: 'daily_limit', limit: AI_DAILY_LIMIT, used: cap.used, remaining: 0,
+    message: `오늘 AI는 ${AI_DAILY_LIMIT}번까지 쓸 수 있어요. 내일 다시 써 보세요.`,
+  }), { status: 429, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+// @daily-cap-end
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
   try {
@@ -220,13 +256,12 @@ serve(async (req) => {
     if (!(domain in DOMAINS)) return reply(400, { error: 'domain must be self_dev | relationship | work_finance' });
     if (!keyword) return reply(400, { error: 'keyword is required' });
 
-    // 하루 상한 — 성공한 추천만 센다
+    // 하루 상한 — 2026-12-21부터 모든 AI 합쳐 10번(ai_daily). 성공한 추천만 센다. block_suggest는 기능별 통계로만 계속 센다
+    const aiCap = await aiDailyCheck(supabase, user.id);
+    if (aiCap.blocked) return aiDailyBlocked(aiCap, corsHeaders);
     const { data: counter } = await supabase.from('ai_usage_counters').select('count')
       .eq('user_id', user.id).eq('scope', 'block_suggest').eq('period_key', day).maybeSingle();
     const used = counter?.count || 0;
-    // 관리자(소장님)는 상한 없이 — 횟수는 그대로 세어 실사용량을 본다(2026-11-30 소장님 지시)
-    const unlimited = profile.role === 'admin';
-    if (!unlimited && used >= DAILY_LIMIT) return reply(429, { error: 'daily_limit', limit: DAILY_LIMIT, used, message: `오늘 AI 추천은 ${DAILY_LIMIT}번까지입니다. 내일 다시 써 보세요.` });
 
     // 써 둔 초안이 있으면(목표·실천계획) 평가 + 다듬은 안, 없으면 처음부터 후보 3개
     const draft = kind === 'goal' ? cleanInput(body.draft, 300) : '';
@@ -266,7 +301,8 @@ serve(async (req) => {
       { user_id: user.id, scope: 'block_suggest', period_key: day, count: used + 1 },
       { onConflict: 'user_id,scope,period_key' },
     );
-    return reply(200, { success: true, kind, review, feedback, items, suggestions, remaining: unlimited ? null : DAILY_LIMIT - used - 1, used: used + 1, model: usedModel, prompt_version: PROMPT_VERSION });
+    const aiDaily = await aiDailyTake(supabase, user.id, aiCap);
+    return reply(200, { success: true, kind, review, feedback, items, suggestions, remaining: aiDaily.remaining, used: aiDaily.used, ai_daily: aiDaily, model: usedModel, prompt_version: PROMPT_VERSION });
   } catch (e) {
     console.error('[ai-block-suggest]', e);
     return reply(500, { error: 'Internal server error' });

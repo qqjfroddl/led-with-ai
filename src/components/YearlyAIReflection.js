@@ -1,5 +1,6 @@
 // 연간 AI 성찰 UI 컴포넌트
 import { toast } from '../utils/toast.js';
+import { aiFailToast } from '../utils/aiQuota.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
 import { convertMarkdownToHtml, escapeHtml, formatDate } from '../utils/reflectionMarkdown.js';
@@ -200,7 +201,7 @@ export function initYearlyAIReflection(onGenerate, year) {
         await onGenerate(year);
       } catch (error) {
         console.error('Error generating AI reflection:', error);
-        toast('AI 성찰 생성 중 오류가 발생했습니다: ' + error.message);
+        aiFailToast('AI 성찰 생성 중 오류가 발생했습니다: ', error);
         generateBtn.disabled = false;
         generateBtn.innerHTML = '<i class="w-18px h-18px sw-2_5" data-lucide="sparkles"></i> AI 성찰 생성하기';
         
@@ -232,7 +233,7 @@ export function initYearlyAIReflection(onGenerate, year) {
         await onGenerate(year);
       } catch (error) {
         console.error('Error regenerating AI reflection:', error);
-        toast('AI 성찰 생성 중 오류가 발생했습니다: ' + error.message);
+        aiFailToast('AI 성찰 생성 중 오류가 발생했습니다: ', error);
         regenerateBtn.disabled = false;
         regenerateBtn.innerHTML = '<i class="w-16px h-16px sw-2_5" data-lucide="refresh-cw"></i> 다시 생성';
         
