@@ -206,11 +206,13 @@ html[data-theme="koikos-night"] {
 :root .card:hover { box-shadow: var(--t-shadow); }
 :root .card-header { border-bottom-color: var(--t-line); padding-bottom: 0.75rem; margin-bottom: 1rem; }
 :root .card-title { color: var(--t-text); font-size: 1.2rem; }
-/* 제목 앞 40px 그라디언트 아이콘 박스 → 작은 잉크색 아이콘 */
-:root .card-header > div > div:first-child.w-40px {
+/* 제목 앞 40px 그라디언트 아이콘 박스 → 작은 잉크색 아이콘 (AI 주간·월간·연간 성찰은 한 겹 더 깊어 둘째 줄 — 2026-12-22 소장님 「반짝이 아이콘 촌스럽다」) */
+:root .card-header > div > div:first-child.w-40px,
+:root .card-header > div > div > div:first-child.w-40px {
   width: 28px; height: 28px; background: var(--t-accent-soft); box-shadow: none; border-radius: 8px;
 }
-:root .card-header > div > div:first-child.w-40px :is(i, svg) { color: var(--t-accent); width: 16px; height: 16px; }
+:root .card-header > div > div:first-child.w-40px :is(i, svg),
+:root .card-header > div > div > div:first-child.w-40px :is(i, svg) { color: var(--t-accent); width: 16px; height: 16px; }
 :root .card-header .btn-icon :is(i, svg) { color: var(--t-muted); }
 :root #today-routines-section h4,
 :root #today-todos-section h4 { color: var(--t-muted); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; }

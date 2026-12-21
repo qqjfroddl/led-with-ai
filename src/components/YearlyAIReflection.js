@@ -21,7 +21,7 @@ export async function renderYearlyAIReflection(year, timezone = 'Asia/Seoul') {
         <div class="d-flex ai-center jc-space-between">
           <div class="d-flex ai-center gap-0_75rem">
             <div class="w-40px h-40px bg-accent2 br-12px d-flex ai-center jc-center sh-0-4px-12px-rgba42_38_34_0_15">
-              <i class="w-24px h-24px c-white sw-2_5" data-lucide="sparkles"></i>
+              <i class="w-24px h-24px c-white sw-2_5" data-lucide="notebook-pen"></i>
             </div>
             <div class="card-title c-accent2 fz-1_5rem m-0">AI 연간 성찰</div>
           </div>
@@ -158,7 +158,7 @@ function renderEmptyState(year) {
   return `
     <div class="ta-center p-2rem" id="ai-reflection-empty">
       <div class="mb-1rem">
-        <i class="w-48px h-48px c-accent2 sw-2_5 m-0-auto" data-lucide="sparkles"></i>
+        <i class="w-48px h-48px c-muted2 sw-2_5 m-0-auto" data-lucide="notebook-pen"></i>
       </div>
       <h3 class="fz-1_1rem fwt-600 c-text mb-0_5rem">
         AI 연간 성찰이 아직 없습니다
@@ -166,8 +166,8 @@ function renderEmptyState(year) {
       <p class="fz-0_875rem c-muted mb-1_5rem">
         ${year}년 한 해 동안의 활동을 분석하여 맞춤형 피드백을 제공합니다.
       </p>
-      <button id="generate-ai-reflection-btn" class="btn-generate bg-accent2 c-white bd-none p-0_75rem-1_5rem br-8px cur-pointer fz-1rem fwt-600 tr-all-0_2s sh-0-4px-12px-rgba42_38_34_0_15 ws-nowrap d-flex ai-center gap-0_5rem m-0-auto hov-tf-translatey-2px hov-sh-0-6px-16px-rgba42_38_34_0_18">
-        <i class="w-18px h-18px sw-2_5" data-lucide="sparkles"></i>
+      <button id="generate-ai-reflection-btn" class="btn-generate bg-accent c-white bd-none p-0_75rem-1_5rem br-8px cur-pointer fz-1rem fwt-600 tr-all-0_2s ws-nowrap d-flex ai-center gap-0_5rem m-0-auto hov-tf-translatey-2px">
+        <i class="w-18px h-18px sw-2_5" data-lucide="notebook-pen"></i>
         AI 성찰 생성하기
       </button>
     </div>
@@ -203,7 +203,7 @@ export function initYearlyAIReflection(onGenerate, year) {
         console.error('Error generating AI reflection:', error);
         aiFailToast('AI 성찰 생성 중 오류가 발생했습니다: ', error);
         generateBtn.disabled = false;
-        generateBtn.innerHTML = '<i class="w-18px h-18px sw-2_5" data-lucide="sparkles"></i> AI 성찰 생성하기';
+        generateBtn.innerHTML = '<i class="w-18px h-18px sw-2_5" data-lucide="notebook-pen"></i> AI 성찰 생성하기';
         
         // Lucide 아이콘 다시 렌더링
         if (window.lucide) {
