@@ -10,6 +10,16 @@
 .gi-list label:has(input:checked:not(:disabled)) { border-color: var(--t-accent); background: var(--t-accent-soft); }
 .gi-list label.is-got { opacity: .6; cursor: default; }
 .gi-list input { width: 18px; height: 18px; flex: none; }
+/* 여기 체크는 「완료」가 아니라 「고르기」 — 설정의 체크 모양(하트·별·도장·진행중 ✕)과 상관없이 늘 ✓ (2026-12-22 소장님)
+   :root .gi-list 로 shell.css 의 html[data-check=…] 규칙보다 우선한다. 진행중 ✕는 :checked::before 에 걸려 있어 거기에도 ✓를 넣는다 */
+:root .gi-list input[type="checkbox"] { width: 20px; height: 20px; border-radius: var(--t-radius-check); }
+:root .gi-list input[type="checkbox"]:checked { background: var(--t-accent); border-color: var(--t-accent); }
+:root .gi-list input[type="checkbox"]::before {
+  content: ''; width: 12px; height: 12px; background: var(--t-on-accent); transform: scale(0);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+:root .gi-list input[type="checkbox"]:checked::before { transform: scale(1); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .gi-tm { flex: none; min-width: 3.2em; font-size: .78rem; font-weight: 700; color: var(--t-accent); font-variant-numeric: tabular-nums; }
 .gi-t { flex: 1; min-width: 0; font-size: .92rem; }
 .gi-t small { display: block; font-size: .72rem; color: var(--t-muted); }
