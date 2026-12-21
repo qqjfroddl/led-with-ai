@@ -6,6 +6,7 @@ test('남은 횟수 문구', () => {
   assert.equal(aiDailyMessage({ remaining: 7 }), 'AI · 오늘 7번 남았어요');
   assert.equal(aiDailyMessage({ remaining: 0 }), 'AI · 오늘 다 썼어요. 내일 다시 쓸 수 있어요');
   assert.equal(aiDailyMessage({ remaining: null, used: 12 }), 'AI · 오늘 12번째 (관리자 제한 없음)'); // 관리자
+  assert.equal(aiDailyMessage({ remaining: null, used: 15, mode: 'open' }), 'AI · 오늘 15번째 (지금은 제한 없음)'); // 스위치 끔
   assert.equal(aiDailyMessage(undefined), ''); // 옛 서버 응답
 });
 

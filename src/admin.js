@@ -6,6 +6,7 @@ import { getCurrentProfile, isAdmin, signOut } from './utils/auth.js';
 import { getTodosStats, getRoutinesStats, getReflectionsStats } from './utils/weeklyStats.js';
 import { getWeekStart, getWeekEnd, getToday } from './utils/date.js';
 import { signupStatusOf } from './utils/accessRequest.js';
+import { mountAiCapSwitch } from './features/aiCapSwitch/aiCapSwitch.js';
 
 let currentProfile = null;
 let pendingUsers = [];
@@ -465,6 +466,9 @@ function render() {
         </button>
       </div>
 
+      <!-- AI 하루 10번 제한 스위치 (교육 중 끄기) -->
+      <div id="ai-cap-switch" class="mb-2rem"></div>
+
       <!-- 통계 카드 -->
       <div class="d-grid gtc-repeatauto-fit_minmax200px_1fr gap-1rem mb-2rem">
         <div class="card">
@@ -669,6 +673,8 @@ function render() {
     window.lucide.createIcons();
   }
   
+  mountAiCapSwitch(); // 전체를 다시 그리므로 매번 다시 붙인다(값은 기억)
+
   // 주간 라벨 업데이트
   updateWeekLabel();
   

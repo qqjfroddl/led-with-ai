@@ -22,6 +22,7 @@ const corsHeaders = {
 };
 
 // @daily-cap-start — 하루 AI 공용 상한(2026-12-21 소장님): 모든 AI 기능을 합쳐 한 사람 하루 10번, 관리자는 제한 없음(횟수는 셈).
+// 관리자 페이지 스위치(app_settings ai_daily_cap.on=false)로 끄면 모두 제한 없음 — 교육 중용.
 // 대시보드에서 함수별로 배포하므로 _shared 대신 6개 함수에 같은 블록을 둔다 — tests/ai-daily-cap.test.js가 여섯 벌이 같은지 검사한다.
 const AI_DAILY_LIMIT = 10;
 const AI_DAILY_SCOPE = 'ai_daily'; // ai_usage_counters.period_key = 서울 날짜 YYYY-MM-DD
@@ -34,21 +35,25 @@ async function aiDailyRead(supabase: any, userId: string, day: string): Promise<
 /** AI를 부르기 전에: 다 썼으면 blocked */
 async function aiDailyCheck(supabase: any, userId: string) {
   const day = aiSeoulDay();
-  const [used, prof] = await Promise.all([
+  const [used, prof, setting] = await Promise.all([
     aiDailyRead(supabase, userId, day),
     supabase.from('profiles').select('role').eq('id', userId).maybeSingle(),
+    supabase.from('app_settings').select('value').eq('key', 'ai_daily_cap').maybeSingle(), // 관리자 스위치(교육 중 끄기)
   ]);
-  const unlimited = prof?.data?.role === 'admin';
-  return { day, used, unlimited, blocked: !unlimited && used >= AI_DAILY_LIMIT };
+  const admin = prof?.data?.role === 'admin';
+  const capOn = setting?.data?.value?.on !== false; // 못 읽거나 행이 없으면 제한을 건다(안전 쪽)
+  const unlimited = admin || !capOn;
+  const mode = admin ? 'admin' : capOn ? 'capped' : 'open';
+  return { day, used, unlimited, mode, blocked: !unlimited && used >= AI_DAILY_LIMIT };
 }
 /** AI가 성공한 뒤에만 한 번 센다 — 응답에 그대로 싣는 값 */
-async function aiDailyTake(supabase: any, userId: string, cap: { day: string; unlimited: boolean }) {
+async function aiDailyTake(supabase: any, userId: string, cap: { day: string; unlimited: boolean; mode?: string }) {
   const used = (await aiDailyRead(supabase, userId, cap.day)) + 1; // 그 사이 다른 기기에서 쓴 것까지 다시 읽어 센다
   await supabase.from('ai_usage_counters').upsert(
     { user_id: userId, scope: AI_DAILY_SCOPE, period_key: cap.day, count: used },
     { onConflict: 'user_id,scope,period_key' },
   );
-  return { limit: AI_DAILY_LIMIT, used, remaining: cap.unlimited ? null : Math.max(0, AI_DAILY_LIMIT - used) };
+  return { limit: AI_DAILY_LIMIT, used, remaining: cap.unlimited ? null : Math.max(0, AI_DAILY_LIMIT - used), mode: cap.mode || 'capped' };
 }
 function aiDailyBlocked(cap: { used: number }, headers: Record<string, string>) {
   return new Response(JSON.stringify({

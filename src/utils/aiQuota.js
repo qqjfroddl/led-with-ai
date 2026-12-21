@@ -9,7 +9,10 @@ const NOTE_TTL = 8000; // 새로 읽기까지 걸리는 시간 넉넉히. 그보
 /** 응답의 ai_daily → 알림 문구. 관리자(remaining=null)는 「오늘 n번째」, 옛 응답은 빈 문자열 */
 export function aiDailyMessage(info) {
   if (!info) return '';
-  if (info.remaining == null) return info.used ? `AI · 오늘 ${info.used}번째 (관리자 제한 없음)` : '';
+  if (info.remaining == null) {
+    if (!info.used) return '';
+    return info.mode === 'open' ? `AI · 오늘 ${info.used}번째 (지금은 제한 없음)` : `AI · 오늘 ${info.used}번째 (관리자 제한 없음)`;
+  }
   return info.remaining > 0 ? `AI · 오늘 ${info.remaining}번 남았어요` : 'AI · 오늘 다 썼어요. 내일 다시 쓸 수 있어요';
 }
 

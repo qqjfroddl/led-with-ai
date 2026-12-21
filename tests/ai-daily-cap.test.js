@@ -29,7 +29,7 @@ test('AI 함수 6개 모두 같은 하루 상한 블록을 쓴다', () => {
 const js = transformSync(blockOf(FNS[0]) + '\nexport { aiSeoulDay, aiDailyCheck, aiDailyTake, aiDailyBlocked, AI_DAILY_LIMIT };', { loader: 'ts', format: 'esm' }).code;
 const mod = await import('data:text/javascript,' + encodeURIComponent(js));
 
-function fakeDb({ count = 0, role = 'user' } = {}) {
+function fakeDb({ count = 0, role = 'user', setting } = {}) {
   const rows = new Map();
   if (count) rows.set('ai_daily', count);
   const writes = [];
@@ -39,6 +39,7 @@ function fakeDb({ count = 0, role = 'user' } = {}) {
       const q = { filters: {}, eq(k, v) { this.filters[k] = v; return this; }, select() { return this; },
         async maybeSingle() {
           if (table === 'profiles') return { data: { role } };
+          if (table === 'app_settings') return setting === 'error' ? { data: null, error: { message: 'no table' } } : { data: setting ? { value: setting } : null };
           const c = rows.get(this.filters.scope); return { data: c ? { count: c } : null };
         },
         async upsert(row) { writes.push(row); rows.set(row.scope, row.count); return {}; } };
@@ -56,7 +57,7 @@ test('처음 쓰면 9번 남고, 10번째 뒤 0, 그다음은 막힌다', async 
   const db = fakeDb();
   let cap = await mod.aiDailyCheck(db, 'u1');
   assert.equal(cap.blocked, false);
-  assert.deepEqual(await mod.aiDailyTake(db, 'u1', cap), { limit: 10, used: 1, remaining: 9 });
+  assert.deepEqual(await mod.aiDailyTake(db, 'u1', cap), { limit: 10, used: 1, remaining: 9, mode: 'capped' });
   db.rows.set('ai_daily', 9);
   cap = await mod.aiDailyCheck(db, 'u1');
   assert.equal(cap.blocked, false);
@@ -72,7 +73,7 @@ test('관리자는 10번을 넘어도 막히지 않고 횟수만 센다', async 
   const db = fakeDb({ count: 25, role: 'admin' });
   const cap = await mod.aiDailyCheck(db, 'u1');
   assert.equal(cap.blocked, false);
-  assert.deepEqual(await mod.aiDailyTake(db, 'u1', cap), { limit: 10, used: 26, remaining: null });
+  assert.deepEqual(await mod.aiDailyTake(db, 'u1', cap), { limit: 10, used: 26, remaining: null, mode: 'admin' });
 });
 
 test('세는 순간 다시 읽는다 — 그 사이 다른 기기에서 쓴 것도 반영', async () => {
@@ -80,4 +81,18 @@ test('세는 순간 다시 읽는다 — 그 사이 다른 기기에서 쓴 것�
   const cap = await mod.aiDailyCheck(db, 'u1');
   db.rows.set('ai_daily', 5); // 다른 기기에서 두 번 더 씀
   assert.equal((await mod.aiDailyTake(db, 'u1', cap)).used, 6);
+});
+
+test('관리자 스위치를 끄면 10번이 넘어도 막히지 않는다(횟수는 셈)', async () => {
+  const db = fakeDb({ count: 15, setting: { on: false } });
+  const cap = await mod.aiDailyCheck(db, 'u1');
+  assert.equal(cap.blocked, false);
+  assert.deepEqual(await mod.aiDailyTake(db, 'u1', cap), { limit: 10, used: 16, remaining: null, mode: 'open' });
+});
+
+test('스위치를 켜거나·행이 없거나·못 읽으면 제한한다', async () => {
+  for (const setting of [{ on: true }, undefined, 'error']) {
+    const cap = await mod.aiDailyCheck(fakeDb({ count: 10, setting }), 'u1');
+    assert.equal(cap.blocked, true, JSON.stringify(setting));
+  }
 });

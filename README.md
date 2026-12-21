@@ -248,6 +248,12 @@ claude mcp add led --scope user -- node <이 저장소 경로>/mcp/server.js
 
 4. **Deploy 클릭!**
 
+### AI 하루 10번 제한 스위치 (관리자)
+
+- 관리자 페이지 맨 위 「AI 하루 10번 제한」. 끄면 모든 사용자가 횟수 제한 없이 쓴다(교육 중용). **자동으로 다시 켜지지 않는다**
+- 값은 `app_settings` 표의 `ai_daily_cap` = `{"on": true|false}` (`supabase/create_app_settings.sql`). 읽기는 로그인 사용자, 바꾸기는 관리자만(RLS)
+- AI 함수 6개가 부를 때마다 읽는다. 못 읽으면 제한을 건다. 꺼져 있어도 횟수는 세므로, 다시 켜면 그날 이미 10번 넘게 쓴 사람은 다음 날부터 쓸 수 있다
+
 ### Supabase Edge Functions 배포
 
 ```bash
