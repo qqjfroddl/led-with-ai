@@ -432,6 +432,17 @@ html[data-menu] .hdr-date .date-nav-btn { width: 34px; height: 34px; }
 .tt-label { flex: 0 0 2.6rem; font-size: .85rem; font-weight: 700; color: var(--t-text2); }
 .tt-time { font: inherit; font-size: 1.05rem; font-weight: 600; color: var(--t-text); background: var(--t-surface); border: 1.5px solid var(--t-line2); border-radius: 10px; padding: .4rem .6rem; min-height: 42px; }
 .tt-time:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 1px; }
+.tt-time { width: 6.5em; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.tt-time[aria-invalid="true"] { border-color: var(--t-danger); }
+.tt-time::placeholder { color: var(--t-muted2); font-weight: 500; }
+/* 시계 버튼: 투명한 진짜 시간 칸을 위에 겹쳐, 누르면 기기 시계가 그대로 열린다(폰·PC 모두) */
+.tt-pick { position: relative; display: inline-grid; place-items: center; width: 42px; height: 42px; border: 1.5px solid var(--t-line2); border-radius: 10px; background: var(--t-surface); color: var(--t-text2); }
+.tt-pick:hover { border-color: var(--t-accent-line); color: var(--t-accent); }
+.tt-pick:focus-within { outline: 2px solid var(--t-accent); outline-offset: 1px; }
+.tt-pick-native { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; margin: 0; font-size: 16px; }
+.tt-pick-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.tt-hint { margin: -.25rem 0 0 3.1rem; font-size: .72rem; color: var(--t-muted); }
+.tt-hint.is-bad { color: var(--t-danger); font-weight: 600; }
 .tt-clear { font: inherit; font-size: .78rem; color: var(--t-muted); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .tt-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .tt-chip { min-height: 34px; padding: 0 .7rem; border: 1px solid var(--t-line2); border-radius: 999px; background: var(--t-surface); color: var(--t-text2); font: inherit; font-size: .82rem; cursor: pointer; }
