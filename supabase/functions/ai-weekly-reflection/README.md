@@ -7,7 +7,8 @@
 Supabase Dashboard > Project Settings > Edge Functions > Secrets에서 다음 환경 변수를 설정하세요:
 
 - `GEMINI_API_KEY`: Google Gemini API 키 (필수)
-- `GEMINI_MODEL`: 사용할 모델 (기본값: `gemini-2.5-flash`)
+- `GEMINI_MODEL`: 사용할 모델 (기본값: `gemini-3.5-flash-lite`, 2026-12-22 교체 — 2.5는 구글이 새 사용자에게 닫음)
+- `GEMINI_FALLBACK_MODEL`: 기본 모델이 한도·과부하일 때 (기본값: `gemini-3.5-flash`)
 - `SUPABASE_URL`: Supabase 프로젝트 URL (자동 설정됨)
 - `SUPABASE_ANON_KEY`: Supabase Anon Key (자동 설정됨)
 
@@ -47,7 +48,7 @@ const { data, error } = await supabase.functions.invoke('ai-weekly-reflection', 
   "week_start": "2025-12-01",
   "week_end": "2025-12-07",
   "content_md": "마크다운 형식의 성찰 내용",
-  "model": "gemini-2.5-flash",
+  "model": "gemini-3.5-flash-lite",
   "prompt_version": "weekly_reflection_v1"
 }
 ```

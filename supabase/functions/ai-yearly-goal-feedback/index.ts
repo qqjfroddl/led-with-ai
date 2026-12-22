@@ -3,9 +3,11 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
-const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 구글 종료(2026-11-30 404 확인)
-const PROMPT_VERSION = 'yearly_goal_feedback_v2';
+// 2026-12-22 모델 교체(소장님 「모델 교체 하자」): 구글이 2.5-flash·2.5-flash-lite를 새 사용자에게 닫음 → 3.5 계열로.
+// 기본 3.5-flash-lite(생각 없이 5~9초, 시험 18회 실패 0), 막히면 3.5-flash. 바꾸려면 비밀값 GEMINI_MODEL·GEMINI_FALLBACK_MODEL만 넣으면 된다(재배포 불필요).
+const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash';
+const PROMPT_VERSION = 'yearly_goal_feedback_v3'; // v3: 줄바꿈은 \\n으로(2026-12-22 새 모델이 문자열 안 개행으로 JSON을 깨뜨림)
 
 interface RequestBody {
   year: number;
@@ -62,6 +64,41 @@ function aiDailyBlocked(cap: { used: number }, headers: Record<string, string>) 
   }), { status: 429, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 // @daily-cap-end
+
+/**
+ * 「생각」 설정 — 생각 토큰도 maxOutputTokens 안에서 나가므로, 켜 두면 답이 중간에 잘린다(3.5-flash 실측: 600 한도에서 생각 575 → 답 21토큰).
+ * 2.5는 thinkingBudget, 3.x는 thinkingLevel(3.x에 thinkingBudget 0을 주면 400 오류).
+ */
+function thinkingFor(model: string, level: 'minimal' | 'low') {
+  if (model.includes('2.5')) return level === 'minimal' ? { thinkingBudget: 0 } : undefined;
+  if (/gemini-[3-9]/.test(model)) return { thinkingLevel: level };
+  return undefined;
+}
+
+/** 응답 글자 — 생각 조각(thought)은 빼고 이어 붙인다 */
+function geminiText(data: any): string {
+  return (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('');
+}
+
+/**
+ * JSON 문자열 안의 날 줄바꿈·탭을 \\n·\\t로 바꾼다 — 모델이 「"1. …(개행)2. …"」처럼 문자열 안에 실제 개행을 넣으면 JSON.parse가 깨진다
+ * (2026-12-22 3.5-flash-lite 실측: 연간목표 피드백 「Bad control character in string literal」). 따옴표 안에서만 바꾸고, \\" 이스케이프는 건드리지 않는다
+ */
+function escapeRawNewlinesInJsonStrings(text: string): string {
+  let out = '', inStr = false, esc = false;
+  for (const ch of text) {
+    if (inStr) {
+      if (esc) { esc = false; out += ch; continue; }
+      if (ch === '\\') { esc = true; out += ch; continue; }
+      if (ch === '"') { inStr = false; out += ch; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') continue;
+      if (ch === '\t') { out += '\\t'; continue; }
+      out += ch;
+    } else { if (ch === '"') inStr = true; out += ch; }
+  }
+  return out;
+}
 
 serve(async (req) => {
   try {
@@ -174,11 +211,10 @@ serve(async (req) => {
           responseMimeType: 'application/json',
         },
       };
-      if (model.includes('2.5') || model.includes('2.0')) {
-        body.systemInstruction = { parts: [{ text: systemInstruction }] };
-      } else {
-        body.contents[0].parts[0].text = `${systemInstruction}\n\n${prompt}`;
-      }
+      // 시스템 지시는 모든 현행 Gemini 모델이 받는다(옛 분기는 2.0 이전 모델용)
+      body.systemInstruction = { parts: [{ text: systemInstruction }] };
+      const thinking = thinkingFor(model, 'low');
+      if (thinking) body.generationConfig.thinkingConfig = thinking;
       return body;
     }
 
@@ -253,7 +289,7 @@ serve(async (req) => {
       );
     }
 
-    let feedbackText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    let feedbackText = geminiText(geminiData);
 
     // JSON 파싱 시도
     let feedback: any;
@@ -266,6 +302,7 @@ serve(async (req) => {
       if (jsonMatch) {
         feedbackText = jsonMatch[0];
       }
+      feedbackText = escapeRawNewlinesInJsonStrings(feedbackText);
       
       // JSON 파싱
       feedback = JSON.parse(feedbackText);
@@ -400,9 +437,9 @@ ${workFinance || '(작성되지 않음)'}
 }
 
 **JSON 형식 주의사항:**
-- 각 필드 값은 문자열이며, 여러 목표가 있을 경우 번호(1., 2., 3. 등)로 시작하는 각 목표를 실제 줄바꿈 문자(개행)로 구분하여 작성하세요
+- 각 필드 값은 문자열이며, 여러 목표가 있을 경우 번호(1., 2., 3. 등)로 시작하는 각 목표를 줄바꿈(\\n)으로 구분하여 작성하세요
 - 목표가 하나만 있는 경우에도 번호(1.)로 시작하세요
-- JSON 문자열 내에서 줄바꿈은 실제 개행 문자로 작성하되, JSON 형식은 유효해야 합니다
+- JSON 문자열 안의 줄바꿈은 반드시 \\n으로 이스케이프하세요(문자열 안에 실제 개행을 넣으면 JSON이 깨집니다)
 - 반복되는 날짜 표현(예: "${year}년 12월 말까지", "올해 안에")은 절대 포함하지 마세요
 - 각 필드는 원본이 작성되지 않은 경우 빈 문자열("")로 반환
 - SMART 기준을 모두 충족하도록 개선하되, 날짜/기간 표현은 제외하고 핵심 목표만 작성`;

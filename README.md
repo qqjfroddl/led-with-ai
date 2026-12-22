@@ -254,6 +254,14 @@ claude mcp add led --scope user -- node <이 저장소 경로>/mcp/server.js
 - 값은 `app_settings` 표의 `ai_daily_cap` = `{"on": true|false}` (`supabase/create_app_settings.sql`). 읽기는 로그인 사용자, 바꾸기는 관리자만(RLS)
 - AI 함수 6개가 부를 때마다 읽는다. 못 읽으면 제한을 건다. 꺼져 있어도 횟수는 세므로, 다시 켜면 그날 이미 10번 넘게 쓴 사람은 다음 날부터 쓸 수 있다
 
+### AI 모델 (2026-12-22 교체)
+
+- AI 함수 6개 기본 모델 `gemini-3.5-flash-lite`, 한도·과부하 때 `gemini-3.5-flash`. 구글이 `gemini-2.5-flash`·`2.5-flash-lite`를 새 사용자에게 닫아 바꿨다
+- 바꾸려면 Supabase 비밀값 `GEMINI_MODEL`·`GEMINI_FALLBACK_MODEL`만 넣으면 된다(재배포 불필요)
+- ⚠️ 생각(thinking)하는 모델은 생각 토큰도 `maxOutputTokens`에서 나간다. 함수마다 `thinkingFor(model, 'minimal'|'low')`로 묶어 두었다 — 3.x에 `thinkingBudget: 0`을 주면 400 오류
+- 실호출 점검: `node ~/runtime/_led-harness/prompt-lab/model_smoke.mjs [모델]` — 함수 6개의 실제 프롬프트를 그 모델로 보내 함수의 해석 규칙으로 읽어 본다
+- 성찰 3개의 코칭 원칙(`REFLECTION_PRINCIPLES`)은 함수마다 한 벌씩 있다. 고칠 때 셋을 같이 고친다(`tests/ai-model-switch.test.js`가 같은지 본다)
+
 ### Supabase Edge Functions 배포
 
 ```bash

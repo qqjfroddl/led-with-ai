@@ -3,9 +3,11 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
-const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 구글 종료(2026-11-30 404 확인)
-const PROMPT_VERSION = 'yearly_reflection_v4';
+// 2026-12-22 모델 교체(소장님 「모델 교체 하자」): 구글이 2.5-flash·2.5-flash-lite를 새 사용자에게 닫음 → 3.5 계열로.
+// 기본 3.5-flash-lite(생각 없이 5~9초, 시험 18회 실패 0), 막히면 3.5-flash. 바꾸려면 비밀값 GEMINI_MODEL·GEMINI_FALLBACK_MODEL만 넣으면 된다(재배포 불필요).
+const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash';
+const PROMPT_VERSION = 'yearly_reflection_v5'; // v5: 방법론 코칭 원칙·블록별 목표 고르기(2026-12-22)
 
 interface RequestBody {
   year: number;
@@ -59,6 +61,21 @@ function aiDailyBlocked(cap: { used: number }, headers: Record<string, string>) 
   }), { status: 429, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 // @daily-cap-end
+
+/**
+ * 「생각」 설정 — 생각 토큰도 maxOutputTokens 안에서 나가므로, 켜 두면 답이 중간에 잘린다(3.5-flash 실측: 600 한도에서 생각 575 → 답 21토큰).
+ * 2.5는 thinkingBudget, 3.x는 thinkingLevel(3.x에 thinkingBudget 0을 주면 400 오류).
+ */
+function thinkingFor(model: string, level: 'minimal' | 'low') {
+  if (model.includes('2.5')) return level === 'minimal' ? { thinkingBudget: 0 } : undefined;
+  if (/gemini-[3-9]/.test(model)) return { thinkingLevel: level };
+  return undefined;
+}
+
+/** 응답 글자 — 생각 조각(thought)은 빼고 이어 붙인다 */
+function geminiText(data: any): string {
+  return (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('');
+}
 
 serve(async (req) => {
   try {
@@ -195,7 +212,7 @@ serve(async (req) => {
       );
     }
 
-    const systemInstruction = '당신은 사용자의 연간 활동을 분석하고 성찰을 제공하는 AI 어시스턴트입니다. 한국어로 답변하세요.';
+    const systemInstruction = '당신은 「인생관리시스템」 방법론으로 사용자의 한 해를 함께 돌아보는 코치입니다. 관심 지도(9블록)의 블록별 한 해 흐름을 보여 주고, 내년 블록별 목표를 고르는 일을 돕습니다. 한국어로 답합니다.';
 
     // Gemini API 요청 본문을 모델에 맞게 구성하는 헬퍼
     function buildRequestBody(model: string) {
@@ -206,11 +223,10 @@ serve(async (req) => {
           maxOutputTokens: 8000,
         },
       };
-      if (model.includes('2.5') || model.includes('2.0')) {
-        body.systemInstruction = { parts: [{ text: systemInstruction }] };
-      } else {
-        body.contents[0].parts[0].text = `${systemInstruction}\n\n${prompt}`;
-      }
+      // 시스템 지시는 모든 현행 Gemini 모델이 받는다(옛 분기는 2.0 이전 모델용)
+      body.systemInstruction = { parts: [{ text: systemInstruction }] };
+      const thinking = thinkingFor(model, 'low');
+      if (thinking) body.generationConfig.thinkingConfig = thinking;
       return body;
     }
 
@@ -290,7 +306,7 @@ serve(async (req) => {
       );
     }
 
-    const contentMd = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const contentMd = geminiText(geminiData);
 
     if (!contentMd) {
       return new Response(
@@ -582,6 +598,25 @@ function formatMonthlyPlansSummary(monthlyPlans: any[]): string {
 /**
  * AI 프롬프트 생성
  */
+// 성찰 코칭 원칙 — 2026-12-22 개정(소장님 승인 「개정이 훨씬 좋네, 이걸로 바로 하자」).
+// ⚠️ 주간·월간·연간 세 함수에 같은 글이 한 벌씩 있다(함수마다 따로 배포). 고칠 때 셋을 같이 고친다 — tests/reflection-prompt.test.js가 셋이 같은지 본다.
+// 근거: LLM-Wiki 인생관리시스템/방법론.md — 관심 관리, 저항 이론, 적고·쪼개고·분출, 못 한 일은 전략적 재배치, 잘한 점 먼저.
+// 비교 실험: ~/runtime/_led-harness/prompt-lab (현재안 대비 틀에 박힌 조언 0, 성찰 인용 5~14회, 길이 절반)
+const REFLECTION_PRINCIPLES = `[쓰는 원칙]
+- 근거: 위 데이터에 있는 것만 씁니다. 사용자가 성찰에 쓴 말을 짧게 「」로 인용해 근거로 삼으세요. 「」는 사용자가 실제로 쓴 글자 그대로일 때만 씁니다 — 당신이 제안하는 행동이나 요약에는 「」를 쓰지 마세요. 데이터에 없는 원인은 단정하지 말고 「~였을 수도 있어요」처럼 짐작이라고 밝히세요.
+- 누구에게나 할 말은 쓰지 않습니다. 「운동복을 미리 준비」 「SMART 목표」처럼 이 사람의 기록이 없어도 쓸 수 있는 조언은 빼세요. 문장마다 이 사람의 루틴 이름·할 일 제목·성찰 문장·블록 이름 중 하나가 붙어야 합니다.
+- 잘한 점을 먼저 씁니다. 다만 근거 없는 칭찬은 하지 않습니다.
+- 숫자는 해석해서 씁니다. 완료율·실천율을 나열하지 말고, 의미 있는 숫자 한두 개만 「무엇을 말해 주는지」와 함께 쓰세요.
+- 미룬 일은 의지 부족으로 보지 않습니다. 이 방법론에서는 「저항」이라 부르고, 가치 있는 일일수록 저항이 크다고 봅니다. 자책하게 만드는 표현(「또」 「여전히」 「부족」)은 쓰지 마세요.
+- 처방은 이 앱의 도구 안에서 고릅니다: ① 적기 — 전날 할 일 적기 ② 쪼개기 — 첫 동작을 5분짜리로 ③ 분출 — 할 일 옆 ▶ 집중 타이머 5~20분. 못 한 일은 「날짜를 정해 미루기 · 쪼개서 다시 걸기 · 내려놓기」 중 하나를 골라 주세요. 내려놓기도 좋은 선택입니다.
+- 「시간 관리」라는 말 대신 「관심」을 씁니다(이 방법론은 시간이 아니라 관심을 관리합니다).
+- 다음 행동은 꼭 할 만한 것만, 정해진 개수 이하로. 각각 「언제 · 무엇을 · 얼마나」가 한 줄에 들어가야 합니다.
+- 기록이 적으면(성찰 3일 이하 등) 그렇다고 밝히고, 큰 결론을 내지 말고 짧게 씁니다.
+
+[형식]
+- 마크다운: 제목은 ##, 목록은 「- 」, 강조는 **굵게**(핵심어에만). 번호 목록·표·이모지는 쓰지 않습니다.
+- 존댓말, 짧은 문장. 따뜻하되 담백하게. 같은 응원을 반복하지 않습니다.`;
+
 function generatePrompt(
   stats: any,
   yearlyGoals: any,
@@ -629,98 +664,38 @@ ${monthlySummary}
 
 ---
 
-위 데이터를 바탕으로 다음 형식으로 연간 성찰을 작성해주세요:
+위 기록으로 ${year}년 연간 성찰을 써 주세요. 전체 1,800~2,600자.
 
+${REFLECTION_PRINCIPLES}
+- 연간 성찰은 한 해의 흐름을 봅니다. 달마다 나열하지 말고, 계획과 결과가 어떻게 바뀌어 왔는지(예: 헬스 → 걷기로 바꿈)를 짚으세요.
+- 9블록 이전에 적은 연간 목표가 있으면, 그것이 어느 블록으로 이어졌는지 한 번만 연결해 주세요.
+
+[구성 — 이 순서, 이 제목 그대로]
 # ${year}년 연간 성찰
 
-## 올해 요약
-${year}년 한 해 동안의 전반적인 활동과 성과를 요약해주세요. 완료율, 실천율, 성찰 작성률을 종합적으로 평가하세요.
+## 올해 한 줄
+한 해를 가장 잘 보여 주는 흐름 한 문장.
 
-## 잘한 점 👏
+## 블록별 한 해
+계획·결과가 있는 블록마다:
+### 영역 · 키워드
+- **올해 목표** 와 지금 상태(이룸·진행 중·바꿈)
+- **흐름** 계획과 결과가 어떻게 바뀌어 왔는지 1~2줄
+- **배운 것** 한 줄
+빈 블록은 마지막에 한 줄로 이름만.
 
-올해 잘한 점과 성과를 구체적으로 칭찬해주세요:
+## 올해 잘한 점
+- 3개 이하. 한 해를 통틀어 이어진 것 위주로, 근거와 함께.
 
-- **올해 목표 달성**: 설정한 올해 목표 중 어떤 부분을 잘 실행했는지 구체적으로 언급하세요.
-- **월별 실천계획 성과**: 월별로 꾸준히 실천한 점들을 인정하고 긍정적으로 평가하세요.
-- **습관 형성**: 루틴 실천율을 바탕으로 잘 정착된 습관들을 칭찬하세요.
+## 반복된 걸림
+- 2개 이하. 여러 달에 걸쳐 반복된 패턴과 저항의 관점에서 한 줄 해석.
 
-자연스럽게 문단으로 작성하거나, 필요하면 소제목(### 또는 볼드)을 사용해도 좋습니다.
+## ${nextYear}년 블록별 목표 고르기
+- 블록마다 **이어가기 · 바꾸기 · 내려놓기** 중 하나를 권하고, 이어가거나 바꾸면 목표 문장 후보 하나(측정할 수 있게, 올해 실제 실천량에 맞춰). 최대 5개 블록.
+- 마지막 줄: 내년에 가장 먼저 걸 블록 하나와 그 이유.
 
-## 개선할 점 💪
-
-아쉬웠던 점과 개선이 필요한 부분을 건설적으로 분석해주세요:
-
-### 목표 달성 분석
-
-올해 목표 중 미달성 영역을 분석하고, 각각에 대해 다음과 같은 구체적 개선 방법을 제시하세요:
-
-#### 우선순위 재조정
-- 설명: 너무 많은 목표 대신 핵심 2-3개에 집중
-- 구체적 예시: 자기계발 목표가 5개라면 가장 중요한 2개만 선택
-- 왜 효과적인지: 집중도가 높아지고 완수 가능성이 증가합니다
-
-#### 목표 세분화
-- 설명: 큰 목표를 월별/분기별 작은 마일스톤으로 나누기
-- 구체적 예시: "영어 공부" → "매일 10분 영어 팟캐스트 듣기"로 구체화
-- 왜 효과적인지: 작은 성공이 쌓여 큰 성과로 이어집니다
-
-#### 환경 개선
-- 설명: 목표 달성을 방해하는 요소 제거하기
-- 구체적 예시: 운동 목표라면 운동복을 미리 준비해두기
-- 왜 효과적인지: 실행 장벽이 낮아져 즉각적인 행동을 유도합니다
-
-### 루틴 실천 개선
-
-실천율이 낮았던 부분을 분석하고 개선 방안을 제시하세요.
-
-#### [영역명]
-- 원인 분석: 왜 실천이 어려웠는지 (너무 많은 루틴, 현실성 부족, 동기 부족 등)
-- 해결 방안: 구체적인 액션 (루틴 개수 줄이기, 난이도 조정, 보상 체계 만들기)
-
-자연스럽게 문단으로 작성하거나, 필요하면 소제목을 사용해도 좋습니다.
-
-## ${nextYear}년 목표 수립 조언 🎯
-
-${nextYear}년 목표를 수립할 때 고려할 점과 구체적인 조언을 제공해주세요:
-
-### SMART 원칙 적용
-
-올해의 경험을 바탕으로 현실적이고 실행 가능한 제안을 해주세요.
-
-#### Specific (구체적)
-- 설명: 추상적인 목표를 구체적으로 만드는 방법
-- 예시: "건강해지기" → "주 3회 30분 러닝하기"
-- 왜 중요한지: 명확한 목표는 실행 가능성을 높입니다
-
-#### Measurable (측정 가능)
-- 설명: 진행 상황을 확인할 수 있는 지표 설정
-- 예시: "책 많이 읽기" → "매월 2권 완독하기"
-- 왜 중요한지: 측정 가능해야 성취감과 동기부여를 얻을 수 있습니다
-
-#### Achievable (달성 가능)
-- 설명: 현실적인 목표 수립
-- 예시: 작년 실천율을 고려하여 목표 개수와 난이도 조정
-- 왜 중요한지: 달성 가능한 목표가 지속 가능한 성장을 만듭니다
-
-### 격려 메시지
-
-긍정적이고 따뜻한 톤으로 새해를 응원하는 메시지를 작성해주세요.
-${year}년의 경험이 ${nextYear}년의 밑거름이 된다는 점을 강조하세요.
-
----
-
-**작성 가이드:**
-- 마크다운 형식으로 작성하되, 자연스러운 흐름을 유지하세요
-- 헤딩 레벨을 활용하여 위계를 명확히 하세요:
-  - h2 (##): 메인 섹션 (예: 개선할 점)
-  - h3 (###): 카테고리 (예: 목표 달성 분석)
-  - h4 (####): 개별 항목 (예: 우선순위 재조정)
-  - 불릿 (-): 세부 내용 (예: 설명, 구체적 예시)
-- 통계 숫자만 나열하지 말고, 구체적인 목표와 계획을 언급하며 개인화된 피드백 제공
-- 격려와 동기부여가 되는 따뜻한 톤 유지
-- 실행 가능한 구체적 액션 아이템 제시
-- 글씨 크기로 위계가 명확하게 구분되도록 h2, h3, h4, 불릿을 적절히 사용하세요
-`;
+## 한 마디
+이 사람의 한 해에만 할 수 있는 말 1~2문장.`;
 }
 
 // ━━━━━━━━━━━━━━ 9블록(관심·목표 관리) 읽기 — 인생관리 2.0 (2026-11-30)

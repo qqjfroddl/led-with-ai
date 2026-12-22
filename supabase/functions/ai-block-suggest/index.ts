@@ -6,8 +6,10 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
-const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
-const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-2.5-flash-lite'; // 2.0-flash는 내려감(2026-11-30 404 확인)
+// 2026-12-22 모델 교체(소장님 「모델 교체 하자」): 구글이 2.5-flash·2.5-flash-lite를 새 사용자에게 닫음 → 3.5 계열로.
+// 기본 3.5-flash-lite(생각 없이 5~9초, 시험 18회 실패 0), 막히면 3.5-flash. 바꾸려면 비밀값 GEMINI_MODEL·GEMINI_FALLBACK_MODEL만 넣으면 된다(재배포 불필요).
+const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash';
 const PROMPT_VERSION = 'block_suggest_v5'; // v5: 써 둔 초안이 있으면 평가 + 다듬은 안(2026-12-01 소장님 요청)
 
 const corsHeaders = {
@@ -234,6 +236,21 @@ function aiDailyBlocked(cap: { used: number }, headers: Record<string, string>) 
 }
 // @daily-cap-end
 
+/**
+ * 「생각」 설정 — 생각 토큰도 maxOutputTokens 안에서 나가므로, 켜 두면 답이 중간에 잘린다(3.5-flash 실측: 600 한도에서 생각 575 → 답 21토큰).
+ * 2.5는 thinkingBudget, 3.x는 thinkingLevel(3.x에 thinkingBudget 0을 주면 400 오류).
+ */
+function thinkingFor(model: string, level: 'minimal' | 'low') {
+  if (model.includes('2.5')) return level === 'minimal' ? { thinkingBudget: 0 } : undefined;
+  if (/gemini-[3-9]/.test(model)) return { thinkingLevel: level };
+  return undefined;
+}
+
+/** 응답 글자 — 생각 조각(thought)은 빼고 이어 붙인다 */
+function geminiText(data: any): string {
+  return (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('');
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
   try {
@@ -288,12 +305,12 @@ serve(async (req) => {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: review ? 0.6 : 0.9, maxOutputTokens: review ? 900 : 600, responseMimeType: 'application/json', thinkingConfig: model.includes('2.5') ? { thinkingBudget: 0 } : undefined },
+            generationConfig: { temperature: review ? 0.6 : 0.9, maxOutputTokens: review ? 900 : 600, responseMimeType: 'application/json', thinkingConfig: thinkingFor(model, 'minimal') },
           }),
         });
         if (!r.ok) { lastErr = `${model} ${r.status}`; if (r.status === 429 || r.status >= 500) { await new Promise((ok) => setTimeout(ok, 600 * (attempt + 1))); continue; } break; }
         const data = await r.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const text = geminiText(data);
         if (review) ({ feedback, suggestions, items } = parseReview(text, kind, lines));
         else suggestions = cleanSuggestions(text, kind);
         usedModel = model;
