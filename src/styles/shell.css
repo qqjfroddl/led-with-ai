@@ -79,7 +79,7 @@
   html[data-mmenu="top"] body { padding-top: calc(62px + env(safe-area-inset-top)); }
   .look-btn-text { display: none; }
 }
-.app-tabbar-row { display: grid; grid-template-columns: repeat(4, 1fr); }
+.app-tabbar-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; } /* 칸 수는 탭 수대로(관리자는 5칸) */
 .tab-item { font: inherit; background: none; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: .55rem 0 .5rem; color: var(--t-muted); font-size: .72rem; text-decoration: none; }
 .tab-item svg { width: 21px; height: 21px; }
 .tab-item.is-on { color: var(--t-accent); font-weight: 700; }

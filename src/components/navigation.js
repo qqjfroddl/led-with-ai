@@ -208,6 +208,9 @@ export async function renderNavigation(currentRoute, profile) {
     { id: 'see', label: '리뷰', icon: 'calendar-days', sheet: true },
     { id: 'help', label: '사용법', icon: 'circle-help', href: '#/help' },
   ];
+  // 관리자만 다섯째 칸 「관리」 — PC 옆 메뉴에만 있어 폰에서 관리자 페이지로 갈 길이 없었다(2026-12-23 소장님 「스마트폰에서 '관리' 메뉴가 안 보인다」).
+  // 폰은 같은 탭에서 연다(새 탭은 홈 화면 앱에서 막힐 수 있음). 관리자 페이지에 「← 메인으로 돌아가기」가 있다
+  if (isUserAdmin) TABS.push({ id: 'admin', label: '관리', icon: 'shield-check', href: '/admin.html' });
   const tabHtml = TABS.map((t) => {
     const on = activeGroupId === t.id;
     return t.sheet
