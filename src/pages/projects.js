@@ -1,4 +1,6 @@
 import { groupByCategory } from '../utils/collectionFormat.js';
+import { sortProjects, planProjectMove, planProjectStep } from '../utils/projectOrder.js';
+import { setupProjectDrag } from '../utils/projectDrag.js';
 import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
@@ -30,6 +32,10 @@ let projectViewMode = readViewMode(PROJECT_VIEW_STORAGE_KEY);
 // 현재 펼쳐진 프로젝트 ID
 let expandedProjectId = null;
 
+// 화면에 보이는 프로젝트(정렬된 것)와 순서 저장 중 여부
+let shownProjects = [];
+let movingProject = false;
+
 export async function renderProjects() {
   const profile = await getCurrentProfile();
   if (!profile) {
@@ -45,7 +51,7 @@ export async function renderProjects() {
           </div>
           <div class="fx-1">
             <div class="card-title m-0">프로젝트</div>
-            <p class="c-muted fz-0_9rem m-0_25rem-0-0-0">프로젝트를 관리하고 할일을 등록하세요. 카드를 누르면 할일이 펼쳐집니다</p>
+            <p class="c-muted fz-0_9rem m-0_25rem-0-0-0">카드를 누르면 할일이 펼쳐집니다. 왼쪽 손잡이를 끌면 순서와 영역을 바꿀 수 있습니다</p>
           </div>
           <button id="add-project-btn" class="btn btn-primary p-0_5rem-1rem fz-0_9rem">
             <i class="w-16px h-16px" data-lucide="plus"></i>
@@ -186,8 +192,8 @@ async function loadProjects(profile) {
     );
 
     // 진행중/완료 분류
-    const inProgressProjects = projectsWithStats.filter(p => !p.isCompleted);
-    const completedProjects = projectsWithStats.filter(p => p.isCompleted);
+    const inProgressProjects = sortProjects(projectsWithStats).filter(p => !p.isCompleted);
+    const completedProjects = sortProjects(projectsWithStats).filter(p => p.isCompleted);
 
     // 카운트 업데이트
     const inProgressCountEl = document.getElementById('in-progress-count');
@@ -197,6 +203,8 @@ async function loadProjects(profile) {
 
     // 현재 탭에 따라 표시할 프로젝트 결정
     const projectsToShow = activeProjectTab === 'in_progress' ? inProgressProjects : completedProjects;
+
+    shownProjects = projectsToShow;
 
     const projectsGrid = document.getElementById('projects-grid');
     const projectsEmpty = document.getElementById('projects-empty');
@@ -232,7 +240,10 @@ async function loadProjects(profile) {
     if (projectsGrid) {
       // 영역별로 묶어 그린다 (반복업무·오늘 화면과 같은 문법)
       projectsGrid.className = `${projectViewMode === 'list' ? 'lc-stack' : 'lc-board'}`;
-      projectsGrid.innerHTML = groupByCategory(projectsToShow, PROJECT_CATEGORY_ORDER)
+      const groups = groupByCategory(projectsToShow, PROJECT_CATEGORY_ORDER);
+      const known = PROJECT_CATEGORY_ORDER.map((key) => groups.find((g) => g.key === key) || { key, items: [] });
+      const others = groups.filter((g) => !PROJECT_CATEGORY_ORDER.includes(g.key));
+      projectsGrid.innerHTML = [...known, ...others]
         .map(renderProjectGroup)
         .join('');
     }
@@ -270,19 +281,20 @@ function getProjectCategory(key) {
   return PROJECT_CATEGORY[key] || { label: key || '기타', icon: 'folder', color: 'var(--t-muted)' };
 }
 
-// 영역 묶음 하나
+// 영역 묶음 하나 — 빈 영역은 숨겨 두었다가 끄는 동안에만 놓을 자리로 보인다
 function renderProjectGroup(group) {
   const cat = getProjectCategory(group.key);
   return `
-    <section class="lc-group" style="--lc-color: ${cat.color};" aria-label="${escapeHtml(cat.label)}">
+    <section class="lc-group${group.items.length ? '' : ' is-empty'}" data-category="${escapeHtml(group.key)}" style="--lc-color: ${cat.color};" aria-label="${escapeHtml(cat.label)}">
       <h3 class="lc-group-head"><i data-lucide="${cat.icon}"></i>${escapeHtml(cat.label)}<span class="lc-group-count">${group.items.length}</span></h3>
-      ${group.items.map(renderProjectItem).join('')}
+      ${group.items.map((p, i) => renderProjectItem(p, i, group.items.length)).join('')}
+      ${group.items.length ? '' : '<p class="lc-drop-hint">여기에 놓으면 이 영역으로 옮깁니다</p>'}
     </section>
   `;
 }
 
 // 프로젝트 하나 — 카드·리스트 보기가 같은 마크업, 배치만 CSS로 바꾼다
-function renderProjectItem(project) {
+function renderProjectItem(project, index, count) {
   const progress = project.totalCount > 0 ? Math.round((project.completedCount / project.totalCount) * 100) : 0;
   const isExpanded = expandedProjectId === project.id;
   const id = escapeHtml(project.id);
@@ -292,6 +304,12 @@ function renderProjectItem(project) {
   return `
     <div class="project-card-compact lc-item${isExpanded ? ' is-selected expanded' : ''}${project.isCompleted ? ' is-done' : ''}" data-project-id="${id}" aria-expanded="${isExpanded}" title="눌러서 할일 보기">
       <div class="lc-item-top">
+        ${project.isCompleted ? '' : `
+        <div class="lc-move">
+          <button type="button" class="project-grip" tabindex="-1" title="끌어서 순서·영역 바꾸기" aria-label="${escapeHtml(project.name)} 끌어서 옮기기"><i data-lucide="grip-vertical"></i></button>
+          <button type="button" class="project-step" data-dir="-1" data-project-id="${id}" title="위로 이동" aria-label="${escapeHtml(project.name)} 위로 이동"${index === 0 ? ' disabled' : ''}><i data-lucide="chevron-up"></i></button>
+          <button type="button" class="project-step" data-dir="1" data-project-id="${id}" title="아래로 이동" aria-label="${escapeHtml(project.name)} 아래로 이동"${index === count - 1 ? ' disabled' : ''}><i data-lucide="chevron-down"></i></button>
+        </div>`}
         <div class="lc-item-main">
           <h4 class="lc-title">${escapeHtml(project.name)}</h4>
           <div class="lc-meta"><span>${taskNote}</span></div>
@@ -304,6 +322,26 @@ function renderProjectItem(project) {
       </div>
     </div>
   `;
+}
+
+// 순서·영역 이동 저장. 바뀐 프로젝트만 고치고, 실패하면 저장된 상태로 다시 그린다
+async function applyProjectMove(updates, profile) {
+  if (updates.length === 0 || movingProject) return;
+  movingProject = true;
+  try {
+    const results = await Promise.all(updates.map(({ id, patch }) =>
+      supabase.from('projects').update(patch).eq('id', id).eq('user_id', profile.id)));
+    const failed = results.find((res) => res.error);
+    if (failed) throw failed.error;
+    const moved = updates.find((u) => u.patch.category);
+    if (moved) toast(`${getProjectCategory(moved.patch.category).label} 영역으로 옮겼습니다.`);
+  } catch (error) {
+    console.error('Error moving project:', error);
+    toast('프로젝트를 옮기는 중 오류가 발생했습니다.');
+  } finally {
+    await loadProjects(profile);
+    movingProject = false;
+  }
 }
 
 // 프로젝트 상세 영역 렌더링
@@ -552,6 +590,9 @@ function setupEventHandlers(profile) {
   
   projectEventsBound = true;
 
+  setupProjectDrag(document.getElementById('projects-grid'), ({ id, category, beforeId }) =>
+    applyProjectMove(planProjectMove(shownProjects, id, category, beforeId), profile));
+
   // 이벤트 핸들러 함수 정의
   projectEventHandler = async (e) => {
     // 프로젝트 추가 버튼
@@ -569,6 +610,17 @@ function setupEventHandlers(profile) {
         saveViewMode(PROJECT_VIEW_STORAGE_KEY, mode);
         await loadProjects(profile);
       }
+      return;
+    }
+
+    // 순서 ↑↓ 단추
+    const stepBtn = e.target.closest('.project-step');
+    if (stepBtn) {
+      const { projectId, dir } = stepBtn.dataset;
+      await applyProjectMove(planProjectStep(shownProjects, projectId, Number(dir)), profile);
+      // 다시 그린 뒤에도 같은 단추에서 이어 누를 수 있게(끝에 닿으면 반대쪽)
+      const again = [...document.querySelectorAll('.project-step:not(:disabled)')].filter((b) => b.dataset.projectId === projectId);
+      (again.find((b) => b.dataset.dir === dir) || again[0])?.focus({ preventScroll: true });
       return;
     }
 
@@ -753,7 +805,9 @@ function setupProjectModalEvents(profile) {
             .from('projects')
             .update({
               name: nameInput.value.trim(),
-              category: categoryInput.value
+              category: categoryInput.value,
+              // 영역을 바꾸면 옮겨 간 영역의 맨 위에 선다(순서값 비움)
+              ...(shownProjects.some((p) => p.id === currentProjectId && p.category !== categoryInput.value) ? { display_order: null } : {})
             })
             .eq('id', currentProjectId);
 

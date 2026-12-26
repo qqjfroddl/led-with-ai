@@ -78,6 +78,26 @@
 .lc-meta > * + *::before { content: '·'; margin-right: .45rem; color: var(--t-muted2); }
 .lc-chev { width: 18px; height: 18px; margin-top: .15rem; color: var(--t-muted2); flex-shrink: 0; }
 
+/* 옮기기 (프로젝트) — 손잡이 + ↑↓. 할일 줄과 같은 순서로 왼쪽에 붙인다 */
+.lc-move { display: flex; align-items: center; flex-shrink: 0; margin-left: -.25rem; }
+.lc-move button { display: inline-flex; align-items: center; justify-content: center; padding: 4px 1px; border: 0; border-radius: 4px; background: transparent; color: var(--t-muted2); cursor: pointer; }
+.lc-move svg { width: 16px; height: 16px; pointer-events: none; }
+.lc-move .project-grip { cursor: grab; touch-action: none; }
+.lc-move .project-grip svg { width: 18px; height: 18px; }
+.lc-move button:not(:disabled):hover { color: var(--t-accent); background: var(--t-accent-soft); }
+.lc-move button:disabled { opacity: .3; cursor: default; }
+.lc-move button:focus-visible { outline: 2px solid var(--t-accent-line); }
+.lc-stack .lc-move { order: 0; margin-right: -.5rem; }
+@media (max-width: 640px) { .lc-move button { padding: 8px 4px; } .lc-stack .lc-move { margin-right: 0; } }
+
+.lc-group.is-empty { display: none; }
+.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.is-dragging .lc-group.is-empty { display: block; }
+.is-dragging .is-dragged { opacity: .45; }
+.is-dragging .is-drop-target { background: var(--t-accent-soft); }
+.lc-drop-hint { margin: 0; padding: .7rem .6rem; border: 1px dashed var(--t-line2); border-radius: 8px; font-size: .875rem; color: var(--t-muted); }
+.lc-drop-line { position: fixed; height: 3px; border-radius: 2px; background: var(--t-accent); z-index: 1000; pointer-events: none; }
+
 /* 진행률 (프로젝트) — 막대는 영역색, 숫자는 막대 오른쪽 */
 .lc-progress { display: flex; align-items: center; gap: .6rem; font-size: .85rem; color: var(--t-muted); }
 .lc-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--t-bg2); overflow: hidden; }
