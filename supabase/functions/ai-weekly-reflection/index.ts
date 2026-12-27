@@ -240,10 +240,10 @@ serve(async (req) => {
 
           const requestBody = buildRequestBody(model);
           const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY! },
               body: JSON.stringify(requestBody),
             }
           );
@@ -289,13 +289,15 @@ serve(async (req) => {
         console.log(`Used fallback model: ${usedModel} (primary: ${GEMINI_MODEL})`);
       }
     } catch (err: any) {
-      console.error('Gemini API error after retries:', err.errorData);
-      const errorMessage = err.errorData?.error?.message || err.errorData?.message || 'Unknown error';
+      console.error('Gemini API error after retries:', err.errorData ?? err);
+      // 자세한 원인은 위 기록에만 남기고 응답에는 안내 문구만 보낸다(2026-12-27 보안 점검)
+      const errorMessage = err.status === 503
+        ? 'AI 서버가 일시적으로 과부하 상태입니다. 잠시 후 다시 시도해주세요.'
+        : 'AI 결과를 만들지 못했습니다. 잠시 후 다시 시도해주세요.';
       return new Response(
         JSON.stringify({
           error: 'AI generation failed',
           message: errorMessage,
-          details: err.errorData,
         }),
         { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
@@ -328,7 +330,7 @@ serve(async (req) => {
     if (saveError) {
       console.error('Error saving reflection:', saveError);
       return new Response(
-        JSON.stringify({ error: 'Failed to save reflection', details: saveError }),
+        JSON.stringify({ error: 'Failed to save reflection', message: '결과를 저장하지 못했습니다. 잠시 후 다시 시도해주세요.' }),
         { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
@@ -379,14 +381,11 @@ serve(async (req) => {
     );
   } catch (error) {
     console.error('Edge function error:', error);
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    const errorStack = error instanceof Error ? error.stack : undefined;
     
     return new Response(
       JSON.stringify({ 
         error: 'Internal server error', 
-        message: errorMessage,
-        stack: errorStack 
+        message: '처리 중 오류가 났습니다. 잠시 후 다시 시도해주세요.',
       }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
