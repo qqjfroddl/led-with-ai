@@ -298,3 +298,17 @@ test('소리 설정 맞추기: 한 창에서 무음으로 하면 열린 다른 �
   assert.equal(C.prefs.soundCfg.volume, 0, '나중에 연 창도 무음으로 시작한다');
   sA.dispose(); sB.dispose(); sC.dispose();
 });
+
+test('같은 폰에서 다른 계정으로 로그인하면 앞사람의 타이머가 넘어가지 않는다', async () => {
+  const server = makeServer(); const dev = device();
+  const open = (userId) => on(dev, () => createDbStore({ supabase: server.client(), userId, local: dev.local, autoSync: false, today: () => '2026-12-31' }));
+  const s1 = open('u1'); await on(dev, () => s1.ready());
+  on(dev, () => s1.saveRunning(RUN('ft-u1'))); await tick();
+  const s2 = open('u2');
+  assert.equal(dev.local.loadRunning(), null);
+  await on(dev, () => s2.ready()); await tick();
+  assert.equal(server.db.running.get('u2')?.run ?? null, null);
+  assert.equal(server.db.running.get('u1').run.id, 'ft-u1'); // 앞사람 기록은 그대로
+  const s3 = open('u1'); await on(dev, () => s3.ready());     // 다시 돌아오면 이어진다
+  assert.equal(dev.local.loadRunning()?.id, 'ft-u1');
+});

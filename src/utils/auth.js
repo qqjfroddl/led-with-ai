@@ -30,6 +30,8 @@ export async function signInWithGoogle() {
     provider: 'google',
     options: {
       redirectTo: `${window.location.origin}/index.html`,
+      // 로그아웃 뒤 다시 로그인하면 구글이 마지막 계정으로 바로 넘기던 것 — 늘 계정 선택 화면을 띄운다(2026-12-31 소장님)
+      queryParams: { prompt: 'select_account' },
       // 같은 탭에서 리다이렉트 (삼성 인터넷, 앱 내장 브라우저 호환성 향상)
       skipBrowserRedirect: false
     }

@@ -10,6 +10,7 @@
 import { createLocalStore } from './timerStore.js';
 
 const PENDING_KEY = 'led-focus-pending';
+const OWNER_KEY = 'led-focus-owner'; // 이 기기에 남은 타이머가 누구 것인지
 const RUN_AT_KEY = 'led-focus-running-at'; // 이 기기가 마지막으로 맞춘 DB 시각(서버 시각)
 const DAYS_BACK = 31;
 const SYNC_EVERY_MS = 15000;
@@ -34,6 +35,10 @@ function writePending(list) { lsSet(PENDING_KEY, JSON.stringify(list.slice(-500)
  */
 export function createDbStore({ supabase, userId, isNotMigrated = () => false, local = createLocalStore(), daysBack = DAYS_BACK, today, onLoad,
   syncEveryMs = SYNC_EVERY_MS, autoSync = true } = {}) {
+  // 같은 폰에서 다른 계정으로 로그인했으면 앞사람의 진행 중 타이머를 버린다 — 새 계정 DB로 올라가지 않게 (2026-12-31)
+  const owner = lsGet(OWNER_KEY);
+  if (owner && owner !== userId) { local.clearRunning(); lsSet(RUN_AT_KEY, ''); }
+  if (owner !== userId) lsSet(OWNER_KEY, userId);
   const cache = new Map(); // date → Map(key → minutes)
   let dbOk = true;
   let runIdOk = true;   // focus_sessions.run_id 칸이 있다
