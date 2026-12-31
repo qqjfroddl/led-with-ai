@@ -116,7 +116,7 @@ function aiHtml(S, c) {
   if (!e) return '';
   const v = valueOf(c, key, f.draft); const has = v.split('\n').map((x) => x.replace(/^[\s·•\-*]+/, '').trim());
   const picks = e.res.items?.length ? e.res.items : e.res.suggestions.map((line) => ({ line, replaces: '' }));
-  const how = key === 'plan' ? (e.res.items?.some((x) => x.replaces) ? '누르면 그 줄을 바꾸거나 새 줄로 더합니다' : '누르면 한 줄씩 더해집니다') : '골라서 내 말로 고쳐 쓰세요';
+  const how = key === 'plan' ? (e.res.items?.some((x) => x.replaces) ? '누르면 그 줄을 바꾸거나 새 줄로 더합니다' : '누르면 한 줄씩 더해집니다') : key === 'goal' ? '누르면 한 줄씩 쌓이고, 다시 누르면 빠집니다' : '골라서 내 말로 고쳐 쓰세요';
   return `${e.res.feedback ? `<p class="plan-ai-feedback"><b>AI 한마디</b> ${esc(e.res.feedback)}</p>` : ''}
     ${picks.map((x, n) => `<button type="button" class="plan-ai-pick" data-act="fl-aipick" data-i="${c.i}" data-n="${n}" aria-pressed="${has.includes(x.line)}">${x.replaces ? `<small class="plan-ai-was">「${esc(x.replaces)}」 →</small> ` : ''}${esc(x.line)}</button>`).join('')}
     <p class="bf-ai-how">${how} <button type="button" class="plan-link" data-act="fl-aimore" data-i="${c.i}">다른 후보</button></p>`;
@@ -344,9 +344,10 @@ export async function onFlowClick(t, ctx) {
   if (act === 'fl-aimore') return askAi(ctx, i, true);
   if (act === 'fl-aipick') {
     const key = keyOf(S); const e = f.ai[`${key}:${i}`];
-    const x = (e.res.items?.length ? e.res.items : e.res.suggestions.map((line) => ({ line })))[Number(t.dataset.n)];
-    const value = applyPick({ kind: key, value: current(S, i), text: x.line, replaces: x.replaces, picked: e.picked });
-    e.picked = x.line; e.after = value;
+    const picks = e.res.items?.length ? e.res.items : e.res.suggestions.map((line) => ({ line }));
+    const x = picks[Number(t.dataset.n)];
+    const value = applyPick({ kind: key, value: current(S, i), text: x.line, replaces: x.replaces, offered: picks.map((p) => p.line) });
+    e.after = value;
     setValue(S, i, value);
     fieldOf(i).value = value;
     drawAi(S, i);
@@ -415,7 +416,7 @@ async function askAi(ctx, i, again = false) {
     cells: ask.map((c, n) => ({ domain: c.domain, keyword: c.keyword, meaning: c.meaning, goal: c.monthGoal, draft: seen[n].trim() })) });
   f.loading = null;
   if (S.flow !== f) return; // 그 사이 화면을 나갔다
-  if (r.ok) ask.forEach((c, n) => { if (r.results[n]) f.ai[`${key}:${c.i}`] = { seen: seen[n], after: null, picked: '', res: r.results[n] }; });
+  if (r.ok) ask.forEach((c, n) => { if (r.results[n]) f.ai[`${key}:${c.i}`] = { seen: seen[n], after: null, res: r.results[n] }; });
   if (!r.ok || !r.results[0]) f.aiError = { k, message: r.ok ? '이 칸은 추천을 만들지 못했습니다. 다시 눌러 주세요.' : r.message };
   if (f.step === step && f.view !== 'done') drawAi(S);
 }

@@ -684,7 +684,7 @@ async function aiSuggest(btn) {
   const picks = r.items?.length ? r.items : r.suggestions.map((x) => ({ line: x, replaces: '' }));
   list.innerHTML = picks.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x.line)}" data-replaces="${esc(x.replaces || '')}" aria-pressed="false">${x.replaces ? `<small class="plan-ai-was">「${esc(x.replaces)}」 →</small> ` : ''}${esc(x.line)}</button>`).join('');
   const how = kind === 'plan' ? (r.review ? '누르면 그 줄을 바꾸거나(→ 표시) 새 줄로 더합니다' : '누르면 계획에 한 줄씩 더해집니다')
-    : kind === 'goal' && goalLines(draft).length > 1 ? '누르면 새 줄로 더해집니다. 바꿀 줄은 직접 지워 주세요'
+    : kind === 'goal' ? '누르면 한 줄씩 쌓이고, 다시 누르면 빠집니다'
     : r.review ? '적어 둔 글을 다듬은 안입니다. 골라서 내 말로 고쳐 쓰세요' : '골라서 내 말로 고쳐 쓰세요';
   note.textContent = how; // 남은 횟수는 작은 알림(aiQuota.noteAiDaily)으로 — 모든 AI 공용 하루 10번
   btn.lastChild.textContent = '다른 후보';
@@ -757,12 +757,16 @@ function onClick(e) {
     const kind = t.closest('[data-ai-host]')?.dataset.aiKind;
     const field = kind === 'goal' ? form?.goal : kind === 'plan' ? form?.plan : form?.meaning;
     if (field) {
-      const picked = t.closest('.plan-ai-list').querySelector('[aria-pressed="true"]')?.dataset.text;
-      field.value = applyPick({ kind, value: field.value, text: t.dataset.text, replaces: t.dataset.replaces, picked });
-      field.focus();
-      if (kind !== 'plan' && field.value === t.dataset.text) field.select?.();
+      const picks = [...t.closest('.plan-ai-list').querySelectorAll('[data-act="ai-pick"]')];
+      field.value = applyPick({ kind, value: field.value, text: t.dataset.text, replaces: t.dataset.replaces, offered: picks.map((b) => b.dataset.text) });
+      if (kind === 'goal') { // 이어서 고르는 중 — 폰 자판이 후보를 가리지 않게 초점은 두고, 쌓인 줄이 다 보이게 칸만 늘린다
+        const need = field.scrollHeight + field.offsetHeight - field.clientHeight;
+        if (need > field.offsetHeight) field.style.height = `${need}px`;
+      } else field.focus();
+      if (kind === 'meaning') field.select?.();
+      const has = field.value.split('\n').map((x) => x.replace(/^[\s·•\-*]+/, '').trim());
+      picks.forEach((b) => b.setAttribute('aria-pressed', String(has.includes(b.dataset.text))));
     }
-    t.closest('.plan-ai-list')?.querySelectorAll('[data-act="ai-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
   }
   else if (act === 'unlink' && t.dataset.kind === 'routine') run(() => repo.linkRoutine(S.profile.id, { slot: t.dataset.slot, title: t.dataset.title, blockId: null }), '블록에서 뗐습니다');
   else if (act === 'unlink') run(() => repo.linkItem(S.profile.id, t.dataset.kind, t.dataset.id, null), '블록에서 뗐습니다');

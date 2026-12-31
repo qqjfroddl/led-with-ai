@@ -72,8 +72,12 @@ export function changesFrom(cells, draft, createdIds = []) {
   return { ops };
 }
 
-/** AI 후보를 눌렀을 때 칸에 들어갈 글. 계획은 한 줄씩 더하고(고친 줄이면 그 줄을 바꾸고), 여러 줄 목표는 덮어쓰지 않는다 */
-export function applyPick({ kind, value = '', text, replaces = '', picked = '' }) {
+/**
+ * AI 후보를 눌렀을 때 칸에 들어갈 글. 의미는 한 줄이라 바꾸고, 계획은 한 줄씩 더한다(고친 줄이면 그 줄을 바꾼다).
+ * 올해 목표는 누를 때마다 쌓이고, 들어 있는 후보를 다시 누르면 그 줄만 빠진다(2026-12-31 소장님).
+ * offered: 지금 보이는 후보들 — 쉼표가 든 후보 한 줄을 옛 「쉼표로 나눈 목표」로 잘못 쪼개지 않게 한다
+ */
+export function applyPick({ kind, value = '', text, replaces = '', offered = [] }) {
   if (kind === 'plan') {
     const lines = value.split('\n').map((x) => x.trim()).filter(Boolean);
     const bare = (l) => l.replace(/^[\s·•\-*]+|^\d+[.)]\s*/g, '').trim();
@@ -82,8 +86,9 @@ export function applyPick({ kind, value = '', text, replaces = '', picked = '' }
     if (at >= 0) { lines[at] = head(lines[at]) + text; return lines.join('\n'); }
     return lines.map(bare).includes(text) ? value : [...lines, head(lines.at(-1)) + text].join('\n');
   }
-  if (kind === 'goal' && goalLines(value).length > 1) {
-    return [...goalLines(value).filter((l) => l !== picked && l !== text), text].join('\n');
+  if (kind === 'goal') {
+    const lines = [text, ...offered].includes(value.trim()) ? [value.trim()] : goalLines(value);
+    return (lines.includes(text) ? lines.filter((l) => l !== text) : [...lines, text]).join('\n');
   }
   return text;
 }

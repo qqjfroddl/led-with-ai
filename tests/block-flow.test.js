@@ -61,13 +61,24 @@ test('한 칸이라도 잘못되면 아무것도 저장하지 않는다. 없어�
   assert.deepEqual(changesFrom(c, { 'goal:7': '없는 칸' }).ops, []);
 });
 
-test('AI 후보 넣기: 의미는 바꾸고, 계획은 한 줄씩 더하거나 그 줄을 고치고, 여러 줄 목표는 덮어쓰지 않는다', () => {
+test('AI 후보 넣기: 의미는 바꾸고, 계획은 한 줄씩 더하거나 그 줄을 고친다', () => {
   assert.equal(applyPick({ kind: 'meaning', value: '옛 글', text: '새 글' }), '새 글');
   assert.equal(applyPick({ kind: 'plan', value: '· 걷기', text: '물 마시기' }), '· 걷기\n· 물 마시기');
   assert.equal(applyPick({ kind: 'plan', value: '· 운동\n· 책', text: '점심 뒤 걷기', replaces: '운동' }), '· 점심 뒤 걷기\n· 책');
   assert.equal(applyPick({ kind: 'plan', value: '걷기', text: '걷기' }), '걷기');
-  assert.equal(applyPick({ kind: 'goal', value: '걷기', text: '주 3회 걷기' }), '주 3회 걷기');
-  assert.equal(applyPick({ kind: 'goal', value: '걷기\n금연\n후보1', text: '후보2', picked: '후보1' }), '걷기\n금연\n후보2');
+});
+
+test('올해 목표 AI 후보: 세 개를 누르면 세 줄이 쌓이고, 다시 누른 줄만 빠진다', () => {
+  const offered = ['주 2회, 20분씩 걷기', '주 3회 걷기', '10월까지 10km 완주하기'];
+  const pick = (value, text) => applyPick({ kind: 'goal', value, text, offered });
+  let v = offered.reduce(pick, '');
+  assert.equal(v, offered.join('\n')); // 쉼표가 든 첫 후보도 한 줄 그대로
+  v = pick(v, offered[1]);
+  assert.equal(v, `${offered[0]}\n${offered[2]}`);
+  assert.equal(pick(offered[0], offered[0]), ''); // 하나뿐일 때 다시 누르면 비운다
+  assert.equal(pick('살 빼기', offered[1]), '살 빼기\n주 3회 걷기'); // 직접 쓴 줄은 지우지 않는다
+  assert.equal(pick('운동, 금연', offered[1]), '운동\n금연\n주 3회 걷기'); // 쉼표로 적은 옛 목표
+  assert.equal(applyPick({ kind: 'goal', value: offered[0], text: '새 후보', offered: ['새 후보'] }).split('\n').at(-1), '새 후보');
 });
 
 test('받아 둔 AI 후보는 글을 직접 고치기 전까지 다시 쓴다(횟수를 아낀다)', () => {
