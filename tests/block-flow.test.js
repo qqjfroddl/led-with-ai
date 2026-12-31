@@ -1,7 +1,7 @@
 // 9블록 한 걸음씩 쓰기 — 걸음·저장할 일·AI 후보 넣기 (src/features/blockFlow/flowModel.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cellsFrom, cellsForStep, areasForStep, countFilled, nextStep, valueOf, changesFrom, applyPick, aiFresh, keywordChips, askText, PEOPLE } from '../src/features/blockFlow/flowModel.js';
+import { cellsFrom, cellsForStep, areasForStep, countFilled, nextStep, valueOf, changesFrom, copyable, applyPick, aiFresh, keywordChips, askText, PEOPLE } from '../src/features/blockFlow/flowModel.js';
 
 const at = { year: 2026, month: '2026-12-01' };
 const block = (id, domain, position, keyword, meaning = null) => ({ id, domain, position, keyword, meaning, status: 'active' });
@@ -36,6 +36,20 @@ test('다음 걸음: 마지막으로 적은 걸음의 다음, 이달 계획까�
   assert.equal(only([block('b', 'relationship', 2, '가족')], [goal('b', 2026, '여행')]), 3); // 의미를 건너뛴 사람
   assert.equal(only(data.blocks, data.goals, data.plans), null);
   assert.equal(nextStep(cellsFrom(data, { year: 2027, month: '2027-01-01' })), 2); // 새해가 되면 올해 목표부터
+});
+
+test('작년 목표·지난달 계획 복사: 빈 칸만, 닫은 목표·지난 해·지난 달은 빼고, 지난달이 아닌 자료는 쓰지 않는다', () => {
+  const view = { year: 2027, month: '2027-01-01', prevPlans: data.plans };
+  const c = cellsFrom(data, view); const o = { ...view, today: '2027-01-01' };
+  const got = (cells, key, opt = o) => copyable(cells, key, opt).map((x) => [x.id, x.value]);
+  assert.deepEqual(got(c, 'goal'), [['a', '주 3회 걷기\n5kg 감량']]); // b의 작년 목표는 「바꿈」으로 닫혔다
+  assert.deepEqual(got(c, 'plan'), [['a', '점심 뒤 걷기']]);
+  assert.deepEqual(got(c, 'keyword'), []);
+  assert.deepEqual(got(cellsFrom({ ...data, goals: [...data.goals, goal('a', 2027, '새 목표')] }, view), 'goal'), []); // 이미 적은 칸
+  assert.deepEqual(got(c, 'goal', { ...o, draft: { 'goal:0': '쓰는 중' } }), []);
+  assert.deepEqual(got(c, 'goal', { ...o, today: '2028-01-01' }), []);
+  assert.deepEqual(got(c, 'plan', { ...o, today: '2027-02-01' }), []);
+  assert.deepEqual(got(cellsFrom(data, { ...view, month: '2027-02-01' }), 'plan', { ...o, month: '2027-02-01' }), []); // 12월 계획을 2월에 넣지 않는다
 });
 
 test('저장할 일: 바뀐 칸만, 키워드부터, 공백 차이는 바뀐 것이 아니다', () => {

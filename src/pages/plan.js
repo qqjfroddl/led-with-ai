@@ -17,7 +17,7 @@ import {
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
-import { newExample, restoreFlow, introHtml, flowHtml, resumeHtml, afterFlowRender, submitFlow, onFlowClick, onFlowInput, onFlowKey } from '../features/blockFlow/blockFlow.js';
+import { newExample, restoreFlow, introHtml, flowHtml, resumeHtml, afterFlowRender, submitFlow, onFlowClick, onFlowInput, onFlowKey, COPY_LABEL, copyList } from '../features/blockFlow/blockFlow.js';
 import { applyPick } from '../features/blockFlow/flowModel.js';
 import { blockMonthSummary, monthRoutines, monthEndOf, SLOT_LABEL, routineKey, routineLine } from '../utils/blockMonth.js';
 import { readsByBlock, readSummary, summaryLine, canCountRead } from '../utils/planReads.js';
@@ -310,7 +310,7 @@ function filledHtml() {
       <section class="plan-card" id="plan-map-card">
         <div class="plan-card-headrow"><h2 class="plan-card-title">내 관심 지도</h2>
           <div class="bf-heads">${bulkBtn(0, '키워드 고치기')}${bulkBtn(1, '의미 고치기')}</div></div>
-        <p class="plan-card-sub">블록은 해가 바뀌어도 그대로 갑니다. 목표만 해마다 새로 씁니다. 칸을 누르면 자세히 봅니다.</p>
+        <p class="plan-card-sub">블록은 해가 바뀌어도 그대로 갑니다. 목표는 해마다 다시 정합니다. 칸을 누르면 자세히 봅니다.</p>
         <div class="plan-map" role="list">${rows}</div>
       </section>
       <aside class="plan-card plan-detail ${S.selected ? 'is-open' : ''}" id="plan-detail" aria-live="polite"${selectedDomainAttr()}>${detailHtml()}</aside>
@@ -324,6 +324,9 @@ function filledHtml() {
 
 /** 9칸을 한 화면에서 고치기 — step: 0 키워드 · 1 의미 · 2 올해 목표 · 3 이번 달 */
 const bulkBtn = (step, label) => `<button type="button" class="plan-btn plan-btn-ghost" data-act="fl-edit" data-v="${step}">${label}</button>`;
+
+/** 비어 있는 칸에 작년 목표·지난달 계획을 한 번에 — 복사할 것이 있을 때만 보인다(2027-01-01 소장님) */
+const copyBtn = (kind) => (copyList(S, kind).length ? `<button type="button" class="plan-btn plan-btn-ghost" data-act="copy-last" data-kind="${kind}">${COPY_LABEL[kind]}</button>` : '');
 
 function selectedDomainAttr() {
   if (!S.selected) return '';
@@ -398,7 +401,7 @@ function yearGoalsHtml() {
     <div class="plan-rowh" data-domain="${d.key}"><span>${d.label}</span><small>${d.sub}</small></div>
     ${grid[d.key].map((b) => (b ? goalCellHtml(b) : '<div class="plan-ycell is-void" aria-hidden="true"></div>')).join('')}`).join('');
   return `<section class="plan-card plan-ygoals" id="plan-goals">
-    <div class="plan-card-headrow"><h2 class="plan-card-title">올해 목표</h2>${bulkBtn(2, '9칸 한 번에 고치기')}</div>
+    <div class="plan-card-headrow"><h2 class="plan-card-title">올해 목표</h2><div class="bf-heads">${copyBtn('goal')}${bulkBtn(2, '9칸 한 번에 고치기')}</div></div>
     <p class="plan-card-sub">위 지도와 같은 자리입니다. 칸을 눌러 ${S.year}년에 이룰 것을 한 줄에 하나씩 적어요.</p>
     <div class="plan-ymap" role="list">${rows}</div>
   </section>`;
@@ -526,7 +529,7 @@ function monthHtml() {
         <button type="button" class="plan-icon-btn" data-act="month" data-delta="-1" aria-label="이전 달">‹</button>
         <b>${monthLabel(S.month)}</b>
         <button type="button" class="plan-icon-btn" data-act="month" data-delta="1" aria-label="다음 달">›</button>
-        ${bulkBtn(3, '9칸 한 번에 고치기')}
+        <div class="bf-heads">${copyBtn('plan')}${bulkBtn(3, '9칸 한 번에 고치기')}</div>
       </div>
     </div>
     <p class="plan-card-sub">위 지도와 같은 자리입니다. 칸을 눌러 이번 달 행동을 한 줄씩 적어요. 비워 두면 「이번 달은 쉬어 가는 블록」입니다.</p>
@@ -701,6 +704,7 @@ function onClick(e) {
   if (act === 'intro-close') closeIntro();
   else if (act === 'retry') reload();
   else if (act === 'year') { S.year += Number(t.dataset.delta); S.editing = null; S.goalEdit = null; reload(); }
+  else if (act === 'copy-last') copyLast(t.dataset.kind);
   else if (act === 'read') onRead(t);
   else if (act === 'carry') onCarry(t);
   else if (act === 'review-jump') jumpToReview();
@@ -879,6 +883,37 @@ async function submitGoal(form) {
   }
   if (skipNext) return save(() => repo.closeGoal(S.profile.id, goal, 'done', null), '「이룸」으로 남겼습니다');
   return save(() => repo.closeGoal(S.profile.id, goal, mode, g.value), mode === 'done' ? '이룸으로 남기고 다음 목표를 적었습니다' : '새 목표로 바꿨습니다');
+}
+
+/** 작년 목표·지난달 계획 복사 — 빈 칸만 채우고 바로 저장한다. 쓰고 있던 칸은 건드리지 않는다 */
+async function copyLast(kind) {
+  const isGoal = kind === 'goal';
+  const open = document.querySelector(`#plan-root form[data-form="${kind}"]`);
+  const writing = open?.querySelector('textarea').value.trim() ? open.dataset.block : null;
+  const list = () => copyList(S, kind).filter((c) => c.id !== writing);
+  const from = isGoal ? `${S.year - 1}년 목표` : `${monthLabel(shiftMonth(S.month, -1))} 실천계획`;
+  const n = list().length;
+  if (!n) return toast('쓰고 있는 칸을 먼저 저장해 주세요', 'info');
+  const ok = await confirmDialog({
+    title: `${from} ${n}칸을 복사할까요?`,
+    message: `${isGoal ? `${S.year}년` : monthLabel(S.month)}의 빈 칸에만 들어갑니다. 이미 적은 칸은 그대로 있고, 복사한 뒤 칸마다 고칠 수 있습니다.`,
+    confirmText: '복사하기',
+  });
+  if (!ok) return;
+  let saved = 0;
+  await run(async () => {
+    // 다른 기기에서 그 사이 적었을 수 있어 최신 자료로 빈 칸을 다시 고른다
+    [S.data, S.prevPlans] = await Promise.all([
+      repo.loadPlanData(S.profile.id, { year: S.year, monthStart: S.month }),
+      repo.loadMonthPlans(S.profile.id, shiftMonth(S.month, -1)),
+    ]);
+    const now = list();
+    if (now.length) await (isGoal ? repo.createGoals(S.profile.id, S.year, now) : repo.savePlans(S.profile.id, S.month, now));
+    saved = now.length;
+    if (now.some((c) => c.id === open?.dataset.block)) S[isGoal ? 'goalEdit' : 'planEdit'] = null; // 비어 있던 입력칸이 복사한 글을 가리지 않게
+    toast(saved ? `${from} ${saved}칸을 복사했습니다` : '이미 다 적혀 있어 복사할 칸이 없습니다', saved ? 'success' : 'info');
+  });
+  if (saved) document.getElementById(isGoal ? 'plan-goals' : 'plan-month')?.scrollIntoView({ block: 'start' });
 }
 
 async function submitPlan(form) {

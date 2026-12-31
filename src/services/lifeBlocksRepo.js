@@ -116,6 +116,13 @@ export async function createGoal(userId, { blockId, year, goal }) {
     .then(must('올해 목표 저장'));
 }
 
+/** 여러 블록의 목표를 한 번에 새로 쓰기(작년 목표 복사) — 한 요청이라 모두 되거나 모두 안 된다. 이미 진행 중 목표가 있으면 DB가 거절한다 */
+export async function createGoals(userId, year, list) {
+  return supabase.from('block_goals').insert(list.map((x) => ({ user_id: userId, block_id: x.id, year, goal: x.value })))
+    .select()
+    .then(must('작년 목표 복사'));
+}
+
 /** 진행 중 목표 문장만 다듬기(이력 남기지 않음 — 오타·표현 수정용) */
 export async function editGoal(userId, id, goal) {
   return supabase.from('block_goals').update({ goal })
@@ -156,6 +163,14 @@ export async function savePlan(userId, { blockId, monthStart, planText }) {
     .upsert({ user_id: userId, block_id: blockId, month_start: monthStart, plan_text: planText }, { onConflict: 'block_id,month_start' })
     .select().single()
     .then(must('월 실천계획 저장'));
+}
+
+/** 여러 블록의 그달 계획을 한 번에 저장(지난달 계획 복사). 보내는 칸만 바뀌어 돌아보기 글은 그대로 남는다 */
+export async function savePlans(userId, monthStart, list) {
+  return supabase.from('block_monthly_plans')
+    .upsert(list.map((x) => ({ user_id: userId, block_id: x.id, month_start: monthStart, plan_text: x.value })), { onConflict: 'block_id,month_start' })
+    .select()
+    .then(must('지난달 계획 복사'));
 }
 
 /** 프로젝트·반복업무를 블록에 걸기/떼기(blockId = null이면 떼기) */

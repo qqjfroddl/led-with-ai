@@ -4,10 +4,10 @@
 import './blockFlow.css';
 import { toast } from '../../utils/toast.js';
 import { confirmDialog } from '../../utils/confirm.js';
-import { DOMAINS, LIMITS, currentGoal, planFor } from '../../utils/lifeBlocks.js';
+import { DOMAINS, LIMITS, currentGoal, planFor, shiftMonth } from '../../utils/lifeBlocks.js';
 import * as repo from '../../services/lifeBlocksRepo.js';
 import { suggestCells } from '../blockAi/blockAi.js';
-import { STEPS, PEOPLE, cellsFrom, cellsForStep, areasForStep, countFilled, nextStep, valueOf, changesFrom, applyPick, aiFresh, keywordChips, askText } from './flowModel.js';
+import { STEPS, PEOPLE, cellsFrom, cellsForStep, areasForStep, countFilled, nextStep, valueOf, changesFrom, copyable, applyPick, aiFresh, keywordChips, askText } from './flowModel.js';
 
 const DRAFT_KEY = 'led-v2-flow-draft';
 const HINTS = { keyword: '', meaning: '되고 싶은 모습이나 이유를 한 줄로 적습니다. 막히면 AI 추천을 눌러 보세요.', goal: '한 줄에 하나씩 적습니다.', plan: '언제, 얼마나 할지 적으면 하기 쉽습니다.' };
@@ -15,9 +15,15 @@ const SAVED_NEXT = ['이제 이 단어가 나에게 왜 중요한지 한 줄씩 
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const lines = (t) => esc(t).replace(/\n/g, '<br>');
-const cellsOf = (S) => cellsFrom(S.data, { year: S.year, month: S.month });
+const cellsOf = (S) => cellsFrom(S.data, { year: S.year, month: S.month, prevPlans: S.prevPlans });
 const keyOf = (S) => STEPS[S.flow.step].key;
 const monthNo = (S) => Number(S.month.slice(5, 7));
+
+// 작년 목표·지난달 계획 복사 — 지도 화면(저장까지)과 쓰는 중 화면(칸에만 넣기)이 같은 목록을 쓴다
+export const COPY_LABEL = { goal: '작년 목표 복사하기', plan: '지난달 계획 복사하기' };
+export const copyList = (S, key) => copyable(cellsOf(S), key, { year: S.year, month: S.month, today: S.today, draft: S.flow?.draft });
+const flowCopyBtn = (S) => (COPY_LABEL[keyOf(S)] && copyList(S, keyOf(S)).length
+  ? `<button type="button" class="plan-btn plan-btn-ghost bf-copy" data-act="fl-copy">${COPY_LABEL[keyOf(S)]}</button>` : '');
 
 /** 예시 보기 상태(누구·무엇·누른 칸·전체 창) */
 export const newExample = () => ({ who: 'work', lay: 0, pick: -1, sheet: false });
@@ -139,7 +145,7 @@ function stepHtml(S, cells) {
     <aside class="plan-card bf-left"><h3>완성된 예시</h3>${seg(S)}${smallGrid(p.cells, step, { dimArea: area })}</aside>
     <form class="plan-card bf" data-form="flow" data-domain="${d.key}" novalidate>
       ${progress(step)}
-      <div class="bf-ask"><span class="bf-dm">${d.label}</span><h2 id="bf-title" tabindex="-1">${esc(askText(step, area, { who: S.example.who, year: S.year, month: S.month }))}</h2>${HINTS[key] ? `<p>${HINTS[key]}</p>` : ''}</div>
+      <div class="bf-ask"><span class="bf-dm">${d.label}</span><h2 id="bf-title" tabindex="-1">${esc(askText(step, area, { who: S.example.who, year: S.year, month: S.month }))}</h2>${HINTS[key] ? `<p>${HINTS[key]}</p>` : ''}${flowCopyBtn(S)}</div>
       <div class="bf-eb"><div class="bf-row"><b>${p.name}은</b><button type="button" class="plan-link" data-act="fl-sheet">9칸 전체</button></div>
         <ul>${p.cells.slice(area * 3, area * 3 + 3).map((c) => `<li><b>${esc(c.keyword)}</b>${step ? ` ${esc(c[key])}` : ''}</li>`).join('')}</ul></div>
       ${old ? `<div class="bf-old"><b>예전에 쓴 ${S.year}년 목표</b><p>${lines(old)}</p></div>` : ''}
@@ -164,7 +170,7 @@ const editTitle = (S) => [`키워드 고치기`, `의미 고치기`, `${S.year}�
 function editHtml(S, cells) {
   const { step } = S.flow;
   return `<form class="plan-card bf bf-edit" data-form="flow" novalidate>
-    <div class="bf-row"><div class="bf-hero"><h2 id="bf-title" tabindex="-1">${editTitle(S)}</h2><p>9칸을 한 번에 고칩니다. 저장은 한 번입니다.</p></div><button type="button" class="plan-link" data-act="fl-sheet">예시 9칸</button></div>
+    <div class="bf-row"><div class="bf-hero"><h2 id="bf-title" tabindex="-1">${editTitle(S)}</h2><p>9칸을 한 번에 고칩니다. 저장은 한 번입니다.</p>${flowCopyBtn(S)}</div><button type="button" class="plan-link" data-act="fl-sheet">예시 9칸</button></div>
     ${areasForStep(cells, step).map((a) => `<section class="bf-area" data-domain="${DOMAINS[a].key}"><h3 class="bf-dm">${DOMAINS[a].label}</h3>
       <div class="bf-cols">${cellsForStep(cells, step, a).map((c) => fieldHtml(S, c)).join('')}</div>${step ? '' : chipsHtml(S, a, cells)}</section>`).join('')}
     <div class="bf-foot"><div class="bf-acts"><span class="bf-sp"></span><button type="button" class="plan-btn plan-btn-ghost bf-btn" data-act="fl-cancel">취소</button><button type="submit" class="plan-btn bf-btn">저장</button></div></div>
@@ -186,7 +192,13 @@ export function resumeHtml(S, thisMonth) {
   const n = nextStep(cellsOf(S).map((c) => (ahead ? { ...c, plan: '' } : c)));
   if (n === null) return '';
   const what = [`키워드`, `의미`, `${S.year}년 목표`, `${ahead ? 1 : monthNo(S)}월 실천계획`][n];
-  return `<section class="plan-card bf-go"><p>다음은 <b>${what}</b>입니다. 한 영역씩 차례로 적습니다.</p><button type="button" class="plan-btn" data-act="fl-resume" data-v="${n}">이어서 쓰기</button></section>`;
+  const go = (cls) => `<button type="button" class="plan-btn${cls}" data-act="fl-resume" data-v="${n}">이어서 쓰기</button>`;
+  const key = STEPS[n].key;
+  if (COPY_LABEL[key] && !(ahead && key === 'plan') && copyList(S, key).length) {
+    return `<section class="plan-card bf-go"><p>다음은 <b>${what}</b>입니다. ${key === 'goal' ? '작년 목표를' : '지난달 계획을'} 복사한 뒤 달라진 것만 고치면 됩니다.</p>
+      <div class="bf-heads"><button type="button" class="plan-btn" data-act="copy-last" data-kind="${key}">${COPY_LABEL[key]}</button>${go(' plan-btn-ghost')}</div></section>`;
+  }
+  return `<section class="plan-card bf-go"><p>다음은 <b>${what}</b>입니다. 한 영역씩 차례로 적습니다.</p>${go('')}</section>`;
 }
 
 // ━━━━━━━━━━━━━━━━ 저장
@@ -281,6 +293,7 @@ async function go(ctx, step) {
       const month = `${S.year}-01-01`;
       S.data = await repo.loadPlanData(S.profile.id, { year: S.year, monthStart: month });
       S.month = month;
+      S.prevPlans = await repo.loadMonthPlans(S.profile.id, shiftMonth(month, -1)).catch(() => []); // 「지난달」도 같이 넘어간다
     } catch (e) { toast(ctx.errorMessage(e).replace('저장하지', '불러오지'), 'error'); return; } finally { ctx.busy(false); }
   }
   const f = S.flow || (S.flow = newFlow('step', step));
@@ -338,6 +351,13 @@ export async function onFlowClick(t, ctx) {
     if (!cell) return toast('세 칸이 다 찼습니다. 한 칸을 비우고 골라 주세요', 'warn');
     setValue(S, cell.i, v);
     return redraw(ctx, t);
+  }
+  if (act === 'fl-copy') { // 칸에만 넣는다 — 저장은 「다음」·「저장」에서
+    const list = copyList(S, keyOf(S));
+    for (const c of list) setValue(S, c.i, c.value);
+    ctx.render();
+    document.getElementById('bf-title')?.focus({ preventScroll: true });
+    return toast(`${list.length}칸에 넣었습니다. 고친 뒤 ${f.view === 'edit' ? '「저장」을' : '「다음」을'} 누르면 저장됩니다`, 'success');
   }
   if (act === 'fl-add') { setValue(S, i, applyPick({ kind: 'plan', value: current(S, i), text: v })); return redraw(ctx, t); }
   if (act === 'fl-ai') return askAi(ctx, i);

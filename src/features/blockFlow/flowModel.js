@@ -1,6 +1,6 @@
 // 9블록 한 걸음씩 쓰기 — 순수 로직(테스트 대상). 키워드 → 의미 → 올해 목표 → 이번 달
 // 시안: AI-Team/_preview/인생관리앱_9블록_한걸음씩_시안_v0.4_20261231_준식.html (2026-12-31 소장님 승인)
-import { DOMAINS, KEYWORD_EXAMPLES, buildGrid, currentGoal, goalLines, planFor, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan } from '../../utils/lifeBlocks.js';
+import { DOMAINS, KEYWORD_EXAMPLES, buildGrid, currentGoal, goalLines, planFor, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan } from '../../utils/lifeBlocks.js';
 
 export const STEPS = [
   { key: 'keyword', label: '키워드' },
@@ -11,8 +11,8 @@ export const STEPS = [
 const KEYS = STEPS.map((s) => s.key);
 const CLEAN = { keyword: cleanKeyword, meaning: cleanMeaning, goal: cleanGoal, plan: cleanPlan };
 
-/** 저장된 자료 → 지도 순서 9칸. goal은 보는 해, monthGoal은 보는 달의 해 목표(1월에 12월 계획을 봐도 맞게) */
-export function cellsFrom({ blocks = [], goals = [], plans = [] }, { year, month }) {
+/** 저장된 자료 → 지도 순서 9칸. lastGoal·lastPlan은 지난해 목표·지난달 계획(prevPlans가 그 달 것이 아니면 빈칸). goal은 보는 해, monthGoal은 보는 달의 해 목표(1월에 12월 계획을 봐도 맞게) */
+export function cellsFrom({ blocks = [], goals = [], plans = [] }, { year, month, prevPlans = [] }) {
   const grid = buildGrid(blocks);
   const text = (g) => (g ? goalLines(g.goal).join('\n') : '');
   return DOMAINS.flatMap((d, area) => grid[d.key].map((b, k) => ({
@@ -24,7 +24,18 @@ export function cellsFrom({ blocks = [], goals = [], plans = [] }, { year, month
     monthGoal: b ? text(currentGoal(goals, b.id, Number(String(month).slice(0, 4)))) : '',
     lastGoal: b ? text(currentGoal(goals, b.id, year - 1)) : '',
     plan: b ? planFor(plans, b.id, month)?.plan_text || '' : '',
+    lastPlan: b ? planFor(prevPlans, b.id, shiftMonth(month, -1))?.plan_text || '' : '',
   })));
+}
+
+/**
+ * 작년 목표·지난달 계획을 복사해 넣을 칸(2027-01-01 소장님). 지금 비어 있는 칸만 — 이미 적은 글은 덮지 않는다.
+ * 작년에 「이룸」·「바꿈」으로 닫은 목표는 cellsFrom이 빼 두었다. 지나간 해·달에는 복사하지 않는다
+ */
+export function copyable(cells, key, { year, month, today, draft = {} }) {
+  if (key === 'goal' ? year < Number(today.slice(0, 4)) : key !== 'plan' || month.slice(0, 7) < today.slice(0, 7)) return [];
+  return cells.map((c) => ({ i: c.i, id: c.id, value: (key === 'goal' ? c.lastGoal : c.lastPlan).trimEnd(), now: valueOf(c, key, draft) }))
+    .filter((c) => c.id && c.value.trim() && !c.now.trim());
 }
 
 /** 쓰던 글(draft)이 있으면 그것, 없으면 저장된 글. draft = { 'goal:3': '글' } */

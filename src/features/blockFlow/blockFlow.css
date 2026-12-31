@@ -92,6 +92,9 @@ button.bf-gc { cursor: pointer; }
 .bf-go p { margin: 0; font-size: 1rem; }
 .bf-go .plan-btn { font-size: .95rem; }
 .bf-heads { display: flex; flex-wrap: wrap; gap: .4rem; }
+.plan-month .plan-year { flex-wrap: wrap; }
+.plan-month .plan-year > b, .bf-heads .plan-btn { white-space: nowrap; }
+.bf-copy { display: block; margin-top: .7rem; font-size: .95rem; }
 
 .bf button:focus-visible, .bf-left button:focus-visible, .bf-sheet button:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
 @media (min-width: 700px) {
