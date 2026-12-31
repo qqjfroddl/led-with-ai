@@ -145,8 +145,35 @@ export function cleanMeaning(raw) {
   return { ok: true, value };
 }
 
+/** 올해 목표를 한 줄씩. 줄바꿈이 있으면 그대로, 없으면 괄호 밖 쉼표·「/」에서 나눈다(숫자 사이 1,000·5/10은 그대로) */
+export function goalLines(text) {
+  const t = String(text ?? '');
+  const tidy = (list) => list.map((x) => x.trim()).filter(Boolean);
+  if (/\n/.test(t.trim())) return tidy(t.split('\n'));
+  const out = [''];
+  let depth = 0;
+  for (let i = 0; i < t.length; i += 1) {
+    const ch = t[i];
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    const inNumber = /\d/.test(t[i - 1] || '') && /\d/.test(t[i + 1] || '');
+    if (depth === 0 && (ch === ',' || ch === '/') && !inNumber) out.push('');
+    else out[out.length - 1] += ch;
+  }
+  return tidy(out);
+}
+
+/** 한 줄로 보여 줄 때(실천계획 머리띠·돌아보기·월간 리뷰) */
+export const goalOneLine = (text) => goalLines(text).join(' / ');
+
+/** 올해 목표를 읽을 해 — 보는 해·그 전해(가져오기) + 실천계획 달의 해·그 전해(1월의 지난달 돌아보기) */
+export function goalYears(year, monthStart) {
+  const my = Number(String(monthStart).slice(0, 4));
+  return [...new Set([year, year - 1, my, my - 1])];
+}
+
 export function cleanGoal(raw) {
-  const value = String(raw ?? '').trim();
+  const value = String(raw ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join('\n');
   if (!value) return { ok: false, message: '올해 목표를 한 줄 적어 주세요.' };
   if (value.length > LIMITS.goal) return { ok: false, message: `올해 목표는 ${LIMITS.goal}자까지입니다.` };
   return { ok: true, value };

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGrid, orderedBlocks, hasAnyBlock, currentGoal, goalHistory, planFor,
-  monthStartOf, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan,
+  monthStartOf, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan, goalLines, goalOneLine, goalYears,
   splitByBlock, isRecurringActive, describeRepeat, formatMonthDay, LIMITS,
 } from '../src/utils/lifeBlocks.js';
 
@@ -132,4 +132,19 @@ test('월 실천계획 예시: 키워드 맞춤 → 없으면 영역, 적은 줄
   assert.equal(planExamples('relationship', '알 수 없는 말').length, 3);
   assert.ok(!planExamples('self_dev', '독서', '매일 자기 전 책 10쪽 읽기').includes('매일 자기 전 책 10쪽 읽기'));
   assert.ok(planExamples('self_dev', '건강').length <= 4);
+});
+
+test('올해 목표 — 한 줄에 하나씩: 줄바꿈 우선, 옛 글은 괄호 밖 쉼표·/에서 나눈다', () => {
+  assert.deepEqual(cleanGoal(' 72kg 유지 \n\n 턱걸이 15개 \n'), { ok: true, value: '72kg 유지\n턱걸이 15개' });
+  assert.deepEqual(goalLines('72kg유지, 턱걸이 15개 / 중성지방↓'), ['72kg유지', '턱걸이 15개', '중성지방↓']);
+  assert.deepEqual(goalLines('책 읽기, 매일\n글쓰기'), ['책 읽기, 매일', '글쓰기']);
+  assert.deepEqual(goalLines('1,000만원 모으기, 5/10까지 (적금, 펀드)'), ['1,000만원 모으기', '5/10까지 (적금, 펀드)']);
+  assert.deepEqual(goalLines(null), []);
+  assert.equal(goalOneLine('가\n나'), '가 / 나');
+});
+
+test('목표를 읽을 해 — 1월에도 지난달 돌아보기와 작년 목표가 빠지지 않는다', () => {
+  assert.deepEqual(goalYears(2026, '2026-12-01'), [2026, 2025]);
+  assert.deepEqual(goalYears(2027, '2026-12-01'), [2027, 2026, 2025]);
+  assert.deepEqual(goalYears(2026, '2027-01-01'), [2026, 2025, 2027]);
 });

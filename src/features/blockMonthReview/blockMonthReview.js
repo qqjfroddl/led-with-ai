@@ -1,7 +1,7 @@
 // 월간 리뷰 「관심 지도로 본 한 달」(C) — 9블록마다 이번 달 계획 + 걸어 둔 루틴·프로젝트·반복업무 실적 (2026-11-30 소장님 결정)
 // 숫자 계산은 9블록 상세(A)와 같은 blockMonthSummary를 쓴다. 9블록이 없으면 9블록으로 가는 안내 한 줄만.
 import './blockMonthReview.css';
-import { DOMAINS, buildGrid, currentGoal, planFor } from '../../utils/lifeBlocks.js';
+import { DOMAINS, buildGrid, currentGoal, goalOneLine, planFor } from '../../utils/lifeBlocks.js';
 import { blockMonthSummary, monthEndOf, SLOT_LABEL, routineLine } from '../../utils/blockMonth.js';
 import * as repo from '../../services/lifeBlocksRepo.js';
 
@@ -16,7 +16,7 @@ export function blockReviewHtml(b, { goal, plan, sum, counting }) {
   ];
   return `<article class="bm-block" data-domain="${b.domain}">
     <h4>${esc(b.keyword)}</h4>
-    ${goal ? `<p class="bm-goal"><em>올해</em> ${esc(goal.goal)}</p>` : ''}
+    ${goal ? `<p class="bm-goal"><em>올해</em> ${esc(goalOneLine(goal.goal))}</p>` : ''}
     <p class="bm-plan${plan?.plan_text ? '' : ' is-none'}">${plan?.plan_text ? esc(plan.plan_text) : '이번 달은 쉬어 간 블록'}</p>
     ${chips.length ? `<ul class="bm-acts">${chips.join('')}</ul>` : '<p class="bm-none">걸어 둔 루틴·프로젝트 없음</p>'}
   </article>`;

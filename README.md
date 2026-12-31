@@ -136,7 +136,8 @@ npm run build
   - 영역당 3개(부분 고유 인덱스), 블록·연도당 진행 중 목표 1개, 남의 블록 연결 금지(복합 FK), RLS = 본인 + 승인·만료 전
 - 코드: 순수 로직 `src/utils/lifeBlocks.js`(테스트 `tests/life-blocks.test.js`) · DB 입출력 `src/services/lifeBlocksRepo.js` · 화면 `src/pages/plan.js` + `src/styles/plan.css`
 - 테이블이 없으면(마이그레이션 전) 화면은 「준비 중」을 보여 준다 — 미리보기 배포가 운영 DB를 써도 안전
-- 원칙: 지도 칸에는 키워드·의미 한 줄·올해 목표만(숫자·달성률·꼬리표 없음). 블록은 지우지 않고 「내려놓기」, 목표는 이룸·바꿈으로 닫아 이력을 남긴다
+- 화면 순서: 관심 지도 → 올해 목표(지도와 같은 자리 9칸, 칸에서 바로 입력, 한 줄에 하나) → 이번 달 실천계획(머리띠에 올해 목표 작게). 목표 여러 줄은 `block_goals.goal` 한 칸에 줄바꿈으로 저장한다
+- 원칙: 지도 칸에는 키워드·의미 한 줄만(숫자·달성률·꼬리표 없음). 블록은 지우지 않고 「내려놓기」, 목표는 이룸·바꿈으로 닫아 이력을 남긴다
 - 검증: SQL 제약·RLS는 `~/runtime/_led-harness/pgtest/test-life-blocks.mjs`(PGlite), 화면은 `~/runtime/_led-harness/plan_e2e.py`(가짜 DB)
 - 계획서: `AI-Team/projects/인생관리AI앱/9블록-마이그레이션-계획서_2026-11-28.md`
 - 운영 DB 열기·미리보기 로그인 설정(소장님 작업): `docs/인생관리2.0_DB열기_소장님작업.md`

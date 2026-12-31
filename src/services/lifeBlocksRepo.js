@@ -1,6 +1,7 @@
 // 9블록 DB 입출력 — 화면은 이 모듈만 거쳐 Supabase에 닿는다.
 // 테이블: life_blocks · block_goals · block_monthly_plans (+ projects.block_id · recurring_tasks.block_id)
 // 권한은 RLS가 지킨다(본인 + 승인·만료 전). 여기서는 user_id를 늘 함께 넣어 복합 FK를 만족시킨다.
+import { goalYears } from '../utils/lifeBlocks.js';
 import { supabase } from '../config/supabase.js';
 
 /** 마이그레이션 전(테이블·칸 없음)인지 — 이 경우 화면은 「준비 중」을 보여 준다 */
@@ -29,7 +30,7 @@ export async function loadPlanData(userId, { year, monthStart }) {
   const [blocks, goals, plans, projects, recurring] = await Promise.all([
     supabase.from('life_blocks').select('*').eq('user_id', userId).eq('status', 'active')
       .then(must('9블록 불러오기')),
-    supabase.from('block_goals').select('*').eq('user_id', userId).eq('year', year)
+    supabase.from('block_goals').select('*').eq('user_id', userId).in('year', goalYears(year, monthStart))
       .then(must('올해 목표 불러오기')),
     supabase.from('block_monthly_plans').select('*').eq('user_id', userId).eq('month_start', monthStart)
       .then(must('월 실천계획 불러오기')),

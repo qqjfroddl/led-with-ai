@@ -38,7 +38,7 @@ const SECTIONS = [
 const SHOTS = {
   'today-pc': [1100, 739], 'phone-today': [780, 1688], 'menu-top': [1100, 361], 'look-panel': [1100, 739],
   todos: [494, 756], 'todo-time': [400, 350], 'gcal-import': [520, 276], 'timer-pick': [320, 272], 'timer-sound': [494, 674],
-  'plan-map': [1040, 1180], 'plan-keywords': [1040, 780], 'plan-ai': [324, 378], 'plan-detail': [1040, 780], 'plan-unlinked': [732, 230], 'plan-month-edit': [1008, 875],
+  'plan-map': [1040, 1562], 'plan-keywords': [1040, 780], 'plan-ai': [324, 378], 'plan-detail': [1040, 702], 'plan-unlinked': [732, 230], 'plan-month-edit': [1040, 861],
   'routine-days': [1100, 773], 'routine-detail': [1100, 1103],
   'weekplan-week': [1040, 820], 'weekplan-phone': [780, 1280], 'weekplan-month': [1040, 720],
   'review-weekly': [966, 600], 'review-monthly': [1030, 1310],
@@ -228,7 +228,7 @@ export async function renderHelp() {
     <section class="help-sec" id="help-plan" aria-labelledby="help-plan-h">
       <h2 id="help-plan-h" tabindex="-1">6. 관심·목표(9블록)</h2>
       <p>「계획 › 관심·목표」에서 내 삶의 관심 아홉 개를 한 장 지도로 놓습니다. <b>자기계발</b>(나를 키우는 일) · <b>가족·관계</b>(함께 사는 일) · <b>업무·재정</b>(일과 돈) 세 영역에 세 칸씩입니다.</p>
-      ${shot('plan-map', '위: 내 관심 지도(블록마다 올해 목표) · 아래: 같은 자리의 이번 달 실천계획')}
+      ${shot('plan-map', '위에서부터 내 관심 지도 · 올해 목표 · 이번 달 실천계획 — 셋 다 같은 자리입니다')}
       <ul class="help-list">
         <li>블록은 해가 바뀌어도 그대로 갑니다. <b>목표만 해마다 새로</b> 씁니다.</li>
         <li>9칸을 다 채우지 않아도 됩니다. 실천계획이 빈 블록은 「이번 달은 쉬어 가는 블록」입니다.</li>
@@ -243,6 +243,13 @@ export async function renderHelp() {
           <p>마음에 드는 안을 누르면 칸에 들어가고, 내 말로 고쳐 쓰면 됩니다. AI 추천은 하루에 쓸 수 있는 횟수가 정해져 있습니다.</p>
         </div>
       </div>
+
+      <h3 class="help-h3">올해 목표 — 칸에서 바로 쓰기</h3>
+      <ul class="help-list">
+        <li>「올해 목표」 칸을 누르면 그 자리에서 적습니다. <b>한 줄에 하나씩</b> 적으세요. 실천계획 칸 위쪽에도 작게 함께 보입니다.</li>
+        <li>이룬 목표는 칸을 누르고 <b>「이뤘어요」</b>, 방향이 달라졌으면 <b>「다른 목표로 바꾸기」</b>. 지난 목표는 칸 아래에 기록으로 남습니다.</li>
+        <li>새해에는 <b>지난해 목표</b>가 단추로 나옵니다. 이어 갈 것을 누르면 한 줄씩 들어갑니다.</li>
+      </ul>
 
       <h3 class="help-h3">블록 자세히 — 루틴·프로젝트·반복업무 걸기</h3>
       ${shot('plan-detail', '블록을 누르면 올해 목표 · 이번 달 실천계획 · 걸린 일과 이번 달 실적이 한곳에')}
