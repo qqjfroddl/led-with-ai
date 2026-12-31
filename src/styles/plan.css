@@ -46,11 +46,6 @@
 .plan-cell-kw { font-size: 1.05rem; font-weight: 700; color: var(--dc); line-height: 1.3; }
 .plan-cell-mn { font-size: .75rem; color: var(--t-muted); line-height: 1.4; }
 .plan-cell-empty { background: transparent; border-style: dashed; align-items: center; justify-content: center; color: var(--t-muted); font-size: .85rem; }
-.plan-cell-input { cursor: default; min-height: 92px; }
-.plan-cell-input input { font: inherit; border: 0; background: transparent; width: 100%; outline: 0; color: var(--dc); font-size: 1rem; font-weight: 700; padding: 0; }
-.plan-cell-input input.plan-cell-mn-input { font-size: .75rem; font-weight: 500; color: var(--t-muted); }
-.plan-cell-input input::placeholder { color: var(--t-muted2, var(--t-muted)); opacity: .7; font-weight: 500; }
-.plan-cell-input:focus-within { border-color: var(--dc); }
 
 /* 상세 패널 */
 .plan-detail { position: sticky; top: 1rem; }
@@ -113,9 +108,6 @@
 .plan-outl li:first-child { border-top: 0; }
 
 /* 첫 사용 */
-.plan-welcome h2 { margin: 0 0 .35rem; font-size: 1.15rem; }
-.plan-welcome p { margin: 0; color: var(--t-text2); font-size: .9rem; }
-.plan-welcome ol { margin: .7rem 0 0; padding-left: 1.2rem; font-size: .86rem; color: var(--t-text2); }
 .plan-oldmemo { margin-top: .9rem; background: var(--t-bg); border: 1px dashed var(--t-line2); border-radius: 10px; padding: .65rem .8rem; font-size: .8rem; color: var(--t-text2); }
 .plan-oldmemo > b { display: block; font-size: .76rem; color: var(--t-muted); margin-bottom: .3rem; }
 .plan-oldmemo-row { display: grid; grid-template-columns: 70px 1fr; gap: .5rem; padding: .15rem 0; }
@@ -139,8 +131,6 @@
   .plan-cell { min-height: 100px; padding: .55rem .5rem; }
   .plan-cell-kw { font-size: .92rem; }
   .plan-cell-mn { display: none; }
-  .plan-cell-input { min-height: 80px; }
-  .plan-cell-input input { font-size: .9rem; }
   .plan-mgrid { grid-template-columns: minmax(0, 1fr); }
   .plan-outl li { flex-wrap: wrap; }
   .plan-picker-sm { max-width: none; width: 100%; }
@@ -178,12 +168,6 @@
 .plan-kw-chip:hover { border-color: var(--t-accent-line); background: var(--t-accent-soft); }
 .plan-kw-chip[aria-pressed="true"] { border-color: var(--t-accent); color: var(--t-accent); background: var(--t-accent-soft); }
 .plan-kw-chip:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
-.plan-kw-help { display: grid; gap: .45rem; margin: 0 0 .9rem; padding: .7rem .8rem; border-radius: 12px; background: var(--t-surface2, var(--t-accent-soft)); }
-.plan-kw-help .plan-card-sub { margin: 0; }
-.plan-kw-help-row { display: flex; align-items: baseline; gap: .55rem; }
-.plan-kw-help-row > b { flex: 0 0 4.5rem; font-size: .82rem; }
-.plan-kw-help-row .plan-kw-ex-l { display: none; }
-@media (max-width: 560px) { .plan-kw-help-row { flex-direction: column; gap: .25rem; } .plan-kw-help-row > b { flex: none; } }
 
 /* 같은 영역 안 자리 옮기기 */
 .plan-dfoot { align-items: center; gap: .5rem; flex-wrap: wrap; }

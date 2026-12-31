@@ -17,6 +17,8 @@ import {
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
+import { newExample, restoreFlow, introHtml, flowHtml, resumeHtml, afterFlowRender, submitFlow, onFlowClick, onFlowInput, onFlowKey } from '../features/blockFlow/blockFlow.js';
+import { applyPick } from '../features/blockFlow/flowModel.js';
 import { blockMonthSummary, monthRoutines, monthEndOf, SLOT_LABEL, routineKey, routineLine } from '../utils/blockMonth.js';
 import { readsByBlock, readSummary, summaryLine, canCountRead } from '../utils/planReads.js';
 import { REVIEW_FIELDS, REVIEW_OPEN_DAY, parseReview, cleanReview, isReviewed, reviewRows, reviewProgress, carryLines, appendPlanLine, reviewView } from '../utils/monthReview.js';
@@ -53,8 +55,12 @@ export async function renderPlan() {
     reviewEdit: null,        // 돌아보기를 쓰고 있는 블록 id
     reviewForce: false,      // 접힌 달에 「미리 쓰기」를 눌렀다
     unlinkedOpen: false,     // 「블록에 안 걸린 것」 — 들어올 때마다 접힘, 이 화면 안에서는 펼친 상태 유지(2026-12-01 소장님)
+    flow: null,              // 한 걸음씩 쓰기·한 번에 고치기 중(features/blockFlow)
+    example: newExample(),   // 완성된 예시 보기
+    carryLines: (id, text) => carryFor({ id }, text),
     busy: false, notMigrated: false, loadError: null,
   };
+  restoreFlow(S);
 
   const html = `
     <div class="plan-page" id="plan-root">
@@ -79,6 +85,8 @@ export async function renderPlan() {
       const root = document.getElementById('plan-root');
       root.addEventListener('click', onClick);
       root.addEventListener('change', onChange);
+      root.addEventListener('input', (e) => onFlowInput(e, S));
+      root.addEventListener('keydown', onFlowKey);
       root.addEventListener('submit', onSubmit);
       root.addEventListener('toggle', (e) => { if (e.target.classList?.contains('plan-unlinked')) S.unlinkedOpen = e.target.open; }, true); // toggle은 버블링하지 않아 잡기(capture)로
       if (!keyBound) { document.addEventListener('keydown', onKey); keyBound = true; }
@@ -172,10 +180,15 @@ async function loadLegacyGoals() {
 }
 
 /** 저장 작업 공통 — 중복 클릭 막기, 실패 안내, 성공 후 다시 불러오기 */
+function setBusy(on) {
+  S.busy = on;
+  document.getElementById('plan-root')?.classList.toggle('is-busy', on);
+}
+const flowCtx = () => ({ S, render: renderBody, reload, busy: setBusy, errorMessage: saveErrorMessage });
+
 async function run(action, okMsg) {
   if (S.busy) return;
-  S.busy = true;
-  document.getElementById('plan-root')?.classList.add('is-busy');
+  setBusy(true);
   try {
     await action();
     S.editing = null;
@@ -185,8 +198,7 @@ async function run(action, okMsg) {
     console.error('[plan] save', e);
     toast(saveErrorMessage(e), 'error');
   } finally {
-    S.busy = false;
-    document.getElementById('plan-root')?.classList.remove('is-busy');
+    setBusy(false);
   }
 }
 
@@ -199,6 +211,11 @@ function saveErrorMessage(e) {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 그리기
+function closeIntro() {
+  try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* 무시 */ }
+  renderIntro();
+}
+
 function renderIntro() {
   const host = document.getElementById('plan-intro');
   if (!host) return;
@@ -238,7 +255,12 @@ function renderBody() {
   const formKey = (f) => [f.dataset.form, f.dataset.block, f.dataset.mode, S.year, S.month].join('|');
   const editors = () => [...body.querySelectorAll('form[data-form="goal"], form[data-form="plan"]')];
   const drafts = new Map(editors().map((f) => [formKey(f), f.querySelector('textarea').value]));
-  body.innerHTML = hasAnyBlock(S.data.blocks) ? filledHtml() : firstUseHtml();
+  const first = !S.flow && !hasAnyBlock(S.data.blocks);
+  const root = document.getElementById('plan-root');
+  root?.classList.toggle('is-flow', !!S.flow);
+  root?.classList.toggle('is-first', first);
+  body.innerHTML = S.flow ? flowHtml(S) : first ? introHtml(S) : filledHtml();
+  afterFlowRender(S);
   for (const f of editors()) if (drafts.has(formKey(f))) f.querySelector('textarea').value = drafts.get(formKey(f));
   if (window.lucide?.createIcons) window.lucide.createIcons();
 }
@@ -251,46 +273,6 @@ function chainHtml() {
     <span><b>오늘 할일</b></span><i aria-hidden="true">→</i>
     <span><b>월간 성찰</b> 성취·아쉬움</span>
   </div>`;
-}
-
-function firstUseHtml() {
-  const legacy = S.legacyGoals;
-  const legacyHtml = legacy ? `
-    <div class="plan-oldmemo">
-      <b>예전에 쓴 ${S.year} 연간 목표</b>
-      ${[['self_dev', '자기계발'], ['relationship', '가족/관계'], ['work_finance', '업무/재정']]
-        .filter(([k]) => legacy[k]).map(([k, l]) => `<div class="plan-oldmemo-row"><span>${l}</span><p>${esc(legacy[k])}</p></div>`).join('')}
-      <small>블록을 만든 뒤 「올해 목표」 칸에 옮겨 적을 수 있습니다. 이 기록은 맨 아래 「예전 기록」에 남아 있습니다.</small>
-    </div>` : '';
-
-  const rows = DOMAINS.map((d) => `
-    <div class="plan-rowh" data-domain="${d.key}"><span>${d.label}</span><small>${d.sub}</small></div>
-    ${[1, 2, 3].map((p) => `
-      <div class="plan-cell plan-cell-input" data-domain="${d.key}">
-        <input name="kw-${d.key}-${p}" maxlength="${LIMITS.keyword}" placeholder="${esc(firstPlaceholder(d.key, p))}" aria-label="${d.label} ${p}번째 키워드" autocomplete="off">
-        <input name="mn-${d.key}-${p}" class="plan-cell-mn-input" maxlength="${LIMITS.meaning}" placeholder="${PROMPTS.meaning} (선택)" aria-label="${d.label} ${p}번째 의미 한 줄" autocomplete="off">
-      </div>`).join('')}`).join('');
-
-  return `
-    <section class="plan-card plan-welcome">
-      <h2>내 관심 지도를 그려 볼까요</h2>
-      <p>오래 붙들고 갈 관심을 영역마다 세 개까지 적습니다. 한 단어여도 괜찮고, 다 못 채워도 괜찮습니다.</p>
-      <ol>
-        <li>키워드부터 적습니다. 예: 건강, 독서, 아이와의 대화</li>
-        <li>저장하면 바로 아래에 「올해 목표」 칸이 열립니다. 블록마다 올해 집중할 것을 적습니다</li>
-        <li>완벽하지 않아도 됩니다. 나중에 고칠 수 있습니다</li>
-      </ol>
-      ${legacyHtml}
-    </section>
-    <form class="plan-card" id="plan-first-form" data-form="first">
-      <h2 class="plan-card-title">내 관심 지도</h2>
-      <div class="plan-kw-help">
-        <p class="plan-card-sub">떠오르지 않으면 예시를 눌러 보세요. 그 영역의 빈 칸에 들어갑니다. 넣은 뒤 내 말로 고쳐도 됩니다.</p>
-        ${DOMAINS.map((d) => `<div class="plan-kw-help-row"><b>${d.label}</b>${kwExamplesHtml(d.key)}</div>`).join('')}
-      </div>
-      <div class="plan-map">${rows}</div>
-      <div class="plan-actions"><button type="submit" class="plan-btn">지도 저장</button></div>
-    </form>`;
 }
 
 /** 예시 키워드 칩 — 누르면 키워드 칸에 들어간다. 처음 채우기 어려운 사람용(2026-11-30 소장님 피드백) */
@@ -323,9 +305,11 @@ function filledHtml() {
 
   return `
     ${chainHtml()}
+    ${resumeHtml(S, monthStartOf(S.today))}
     <div class="plan-grid2 ${S.selected ? 'has-detail' : ''}">
-      <section class="plan-card">
-        <h2 class="plan-card-title">내 관심 지도</h2>
+      <section class="plan-card" id="plan-map-card">
+        <div class="plan-card-headrow"><h2 class="plan-card-title">내 관심 지도</h2>
+          <div class="bf-heads">${bulkBtn(0, '키워드 고치기')}${bulkBtn(1, '의미 고치기')}</div></div>
         <p class="plan-card-sub">블록은 해가 바뀌어도 그대로 갑니다. 목표만 해마다 새로 씁니다. 칸을 누르면 자세히 봅니다.</p>
         <div class="plan-map" role="list">${rows}</div>
       </section>
@@ -337,6 +321,9 @@ function filledHtml() {
     ${legacyHtml()}
     ${unlinkedHtml()}`;
 }
+
+/** 9칸을 한 화면에서 고치기 — step: 0 키워드 · 1 의미 · 2 올해 목표 · 3 이번 달 */
+const bulkBtn = (step, label) => `<button type="button" class="plan-btn plan-btn-ghost" data-act="fl-edit" data-v="${step}">${label}</button>`;
 
 function selectedDomainAttr() {
   if (!S.selected) return '';
@@ -411,7 +398,7 @@ function yearGoalsHtml() {
     <div class="plan-rowh" data-domain="${d.key}"><span>${d.label}</span><small>${d.sub}</small></div>
     ${grid[d.key].map((b) => (b ? goalCellHtml(b) : '<div class="plan-ycell is-void" aria-hidden="true"></div>')).join('')}`).join('');
   return `<section class="plan-card plan-ygoals" id="plan-goals">
-    <h2 class="plan-card-title">올해 목표</h2>
+    <div class="plan-card-headrow"><h2 class="plan-card-title">올해 목표</h2>${bulkBtn(2, '9칸 한 번에 고치기')}</div>
     <p class="plan-card-sub">위 지도와 같은 자리입니다. 칸을 눌러 ${S.year}년에 이룰 것을 한 줄에 하나씩 적어요.</p>
     <div class="plan-ymap" role="list">${rows}</div>
   </section>`;
@@ -539,6 +526,7 @@ function monthHtml() {
         <button type="button" class="plan-icon-btn" data-act="month" data-delta="-1" aria-label="이전 달">‹</button>
         <b>${monthLabel(S.month)}</b>
         <button type="button" class="plan-icon-btn" data-act="month" data-delta="1" aria-label="다음 달">›</button>
+        ${bulkBtn(3, '9칸 한 번에 고치기')}
       </div>
     </div>
     <p class="plan-card-sub">위 지도와 같은 자리입니다. 칸을 눌러 이번 달 행동을 한 줄씩 적어요. 비워 두면 「이번 달은 쉬어 가는 블록」입니다.</p>
@@ -680,8 +668,8 @@ async function aiSuggest(btn) {
   if (!keyword) { note.textContent = '키워드를 먼저 적어 주세요'; form?.keyword?.focus(); return; }
   const domain = kind === 'meaning' ? form.dataset.domain : b.domain;
   const goal = kind === 'plan' ? (currentGoal(S.data.goals, b.id, S.year)?.goal || '') : '';
-  // 써 둔 목표·계획이 있으면 AI가 그것을 평가하고 다듬은 안을 준다(2026-12-01 소장님 요청)
-  const draft = kind === 'goal' ? (form?.goal?.value || '').trim() : kind === 'plan' ? (form?.plan?.value || '').trim() : '';
+  // 써 둔 의미·목표·계획이 있으면 AI가 그것을 평가하고 다듬은 안을 준다(2026-12-01 소장님 요청)
+  const draft = kind === 'goal' ? (form?.goal?.value || '').trim() : kind === 'plan' ? (form?.plan?.value || '').trim() : (form?.meaning?.value || '').trim();
   btn.disabled = true; btn.setAttribute('aria-busy', 'true');
   note.textContent = draft ? '적어 둔 내용을 살펴보는 중…' : '문장을 고르는 중…';
   list.innerHTML = '';
@@ -697,7 +685,7 @@ async function aiSuggest(btn) {
   list.innerHTML = picks.map((x) => `<button type="button" class="plan-ai-pick" data-act="ai-pick" data-text="${esc(x.line)}" data-replaces="${esc(x.replaces || '')}" aria-pressed="false">${x.replaces ? `<small class="plan-ai-was">「${esc(x.replaces)}」 →</small> ` : ''}${esc(x.line)}</button>`).join('');
   const how = kind === 'plan' ? (r.review ? '누르면 그 줄을 바꾸거나(→ 표시) 새 줄로 더합니다' : '누르면 계획에 한 줄씩 더해집니다')
     : kind === 'goal' && goalLines(draft).length > 1 ? '누르면 새 줄로 더해집니다. 바꿀 줄은 직접 지워 주세요'
-    : r.review ? '적어 둔 목표를 다듬은 안입니다. 골라서 내 말로 고쳐 쓰세요' : '골라서 내 말로 고쳐 쓰세요';
+    : r.review ? '적어 둔 글을 다듬은 안입니다. 골라서 내 말로 고쳐 쓰세요' : '골라서 내 말로 고쳐 쓰세요';
   note.textContent = how; // 남은 횟수는 작은 알림(aiQuota.noteAiDaily)으로 — 모든 AI 공용 하루 10번
   btn.lastChild.textContent = '다른 후보';
 }
@@ -706,10 +694,12 @@ function onClick(e) {
   const t = e.target.closest('[data-act]');
   if (!t || t.tagName === 'SELECT' || S.busy) return;
   const act = t.dataset.act;
-  if (act === 'intro-close') {
-    try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* 무시 */ }
-    renderIntro();
-  } else if (act === 'retry') reload();
+  if (act.startsWith('fl-')) {
+    if (act === 'fl-begin') closeIntro(); // 한 걸음씩 쓴 사람에게 「관심 지도가 생겼습니다」 안내를 다시 보이지 않는다
+    return onFlowClick(t, flowCtx());
+  }
+  if (act === 'intro-close') closeIntro();
+  else if (act === 'retry') reload();
   else if (act === 'year') { S.year += Number(t.dataset.delta); S.editing = null; S.goalEdit = null; reload(); }
   else if (act === 'read') onRead(t);
   else if (act === 'carry') onCarry(t);
@@ -766,19 +756,12 @@ function onClick(e) {
     const form = t.closest('form');
     const kind = t.closest('[data-ai-host]')?.dataset.aiKind;
     const field = kind === 'goal' ? form?.goal : kind === 'plan' ? form?.plan : form?.meaning;
-    if (field && kind === 'plan') {
-      const lines = field.value.split('\n').map((x) => x.trim()).filter(Boolean);
-      const bare = (l) => l.replace(/^[\s·•\-*]+|^\d+[.)]\s*/g, '').trim();
-      const at = t.dataset.replaces ? lines.findIndex((l) => bare(l) === t.dataset.replaces) : -1;
-      if (at >= 0) { const prefix = lines[at].match(/^[\s·•\-*]+/)?.[0] || ''; lines[at] = prefix + t.dataset.text; field.value = lines.join('\n'); } // 그 줄을 다듬은 줄로 바꾼다
-      else if (!lines.map(bare).includes(t.dataset.text)) field.value = [...lines, (lines.at(-1)?.match(/^[\s·•\-*]+/)?.[0] || '') + t.dataset.text].join('\n'); // 새 줄은 위 줄 글머리를 따라 더한다
-      field.focus();
-    } else if (field && kind === 'goal' && goalLines(field.value).length > 1) {
-      // 여러 줄을 적어 둔 목표는 덮어쓰지 않고 한 줄 더한다. 다른 후보로 바꾸면 방금 더한 줄만 바뀐다
+    if (field) {
       const picked = t.closest('.plan-ai-list').querySelector('[aria-pressed="true"]')?.dataset.text;
-      field.value = [...goalLines(field.value).filter((l) => l !== picked && l !== t.dataset.text), t.dataset.text].join('\n');
+      field.value = applyPick({ kind, value: field.value, text: t.dataset.text, replaces: t.dataset.replaces, picked });
       field.focus();
-    } else if (field) { field.value = t.dataset.text; field.focus(); field.select?.(); }
+      if (kind !== 'plan' && field.value === t.dataset.text) field.select?.();
+    }
     t.closest('.plan-ai-list')?.querySelectorAll('[data-act="ai-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
   }
   else if (act === 'unlink' && t.dataset.kind === 'routine') run(() => repo.linkRoutine(S.profile.id, { slot: t.dataset.slot, title: t.dataset.title, blockId: null }), '블록에서 뗐습니다');
@@ -803,7 +786,7 @@ function onSubmit(e) {
   if (S.busy) return;
   const f = e.target;
   const kind = f.dataset.form;
-  if (kind === 'first') return submitFirst(f);
+  if (kind === 'flow') return submitFlow(flowCtx());
   if (kind === 'new-block') return submitNewBlock(f);
   if (kind === 'block') return submitBlockEdit(f);
   if (kind === 'goal') return submitGoal(f);
@@ -857,25 +840,6 @@ function focusPlanCell() {
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 저장
-async function submitFirst(form) {
-  const fd = new FormData(form);
-  const rows = [];
-  for (const d of DOMAINS) {
-    for (const p of [1, 2, 3]) {
-      const kwRaw = fd.get(`kw-${d.key}-${p}`);
-      if (!String(kwRaw || '').trim()) continue;
-      const kw = cleanKeyword(kwRaw);
-      const mn = cleanMeaning(fd.get(`mn-${d.key}-${p}`));
-      if (!kw.ok) return toast(kw.message, 'warn');
-      if (!mn.ok) return toast(mn.message, 'warn');
-      rows.push({ domain: d.key, position: p, keyword: kw.value, meaning: mn.value });
-    }
-  }
-  if (!rows.length) return toast('키워드를 하나 이상 적어 주세요. 한 칸만 채워도 됩니다.', 'warn');
-  // 한 칸씩 저장 — 중간에 실패해도 저장된 칸은 남고, 다시 누르면 빈 칸만 채운다
-  await run(async () => { for (const r of rows) await repo.createBlock(S.profile.id, r); }, `블록 ${rows.length}개를 지도에 그렸습니다`);
-}
-
 async function submitNewBlock(form) {
   const kw = cleanKeyword(form.keyword.value);
   const mn = cleanMeaning(form.meaning.value);
@@ -921,25 +885,13 @@ async function submitPlan(form) {
   await run(() => repo.savePlan(S.profile.id, { blockId, monthStart: S.month, planText: p.value }), p.value ? '실천계획을 저장했습니다' : '이번 달은 쉬어 가는 블록으로 두었습니다');
 }
 
-/** 예시 키워드 넣기 — 새 블록 폼은 키워드 칸에, 첫 지도 폼은 그 영역의 첫 빈 칸에 */
+/** 예시 키워드 넣기(새 블록 폼) */
 function pickKeyword(chip) {
   const form = chip.closest('form');
-  if (!form) return;
-  const text = chip.dataset.text;
-  if (form.dataset.form === 'new-block') {
-    form.keyword.value = text;
-    form.querySelectorAll('[data-act="kw-pick"]').forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
-    form.meaning.focus();
-    return;
-  }
-  const domain = chip.dataset.domain;
-  const inputs = [1, 2, 3].map((p) => form.elements[`kw-${domain}-${p}`]).filter(Boolean);
-  if (inputs.some((i) => i.value.trim() === text)) return;
-  const empty = inputs.find((i) => !i.value.trim());
-  if (!empty) return toast('이 영역 세 칸이 다 찼어요. 바꾸려면 칸의 글자를 지우고 눌러 주세요.', 'warn');
-  empty.value = text;
-  chip.setAttribute('aria-pressed', 'true');
-  empty.focus();
+  if (!form?.keyword) return;
+  form.keyword.value = chip.dataset.text;
+  form.querySelectorAll('[data-act="kw-pick"]').forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+  form.meaning.focus();
 }
 
 /** 같은 영역 안에서 한 칸 앞·뒤로 — 그 자리에 블록이 있으면 맞바꾼다 */

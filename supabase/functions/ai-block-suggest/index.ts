@@ -10,7 +10,7 @@ const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
 // 기본 3.5-flash-lite(생각 없이 5~9초, 시험 18회 실패 0), 막히면 3.5-flash. 바꾸려면 비밀값 GEMINI_MODEL·GEMINI_FALLBACK_MODEL만 넣으면 된다(재배포 불필요).
 const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
 const GEMINI_FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash';
-const PROMPT_VERSION = 'block_suggest_v5'; // v5: 써 둔 초안이 있으면 평가 + 다듬은 안(2026-12-01 소장님 요청)
+const PROMPT_VERSION = 'block_suggest_v6'; // v5: 써 둔 초안이 있으면 평가 + 다듬은 안(2026-12-01 소장님 요청). v6: 의미도 평가, 한 화면 세 칸(cells)을 한 번으로 셈(2026-12-31 소장님)
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -130,6 +130,24 @@ function draftLines(draft: string) {
   return String(draft || '').split(/\n/).map((l) => l.replace(/^[\s·•\-*]+|^\d+[.)]\s*/g, '').trim()).filter(Boolean).slice(0, 10);
 }
 
+/** ① 의미 한 줄 — 초안 평가·다듬기(v6) */
+function buildMeaningReviewPrompt(domain: string, keyword: string, draft: string) {
+  const d = (DOMAINS as any)[domain] || DOMAINS.self_dev;
+  const money = domain === 'work_finance' ? '\n- 돈에 관한 문장은 「건강하게」 결(부·대박·경제적 자유 금지).' : '';
+  return `「${d.label}」 영역의 관심 「${keyword}」이 왜 중요한지, 사용자가 의미 한 줄을 이렇게 적었다: 「${draft}」
+할 일
+1) 되고 싶은 모습이 눈에 그려지는가, 나의 이유가 담겼는가로 이 한 줄을 평가한다.
+2) 뜻을 살려 다듬은 한 줄 3개를 쓴다: ① 가장 덜 바꾼 안 ② 모습이 더 그려지는 안 ③ 이유가 더 드러나는 안.
+규칙
+- 한국어 한 줄, 15~30자 안팎. 명사형 「~하는 ○○」를 기본으로. 「~하자/~해야 한다」 명령·당위 금지.
+- 숫자·기한 금지(그건 올해 목표의 몫). 평가에서도 숫자나 기한을 넣으라고 하지 않는다.
+${REVIEW_RULES}${money}
+- 적지 않은 가족 구성(배우자·자녀·부모)을 지어내지 않는다. 신앙 어휘는 사용자가 썼을 때만 따른다.
+- 금지어: 갓생, 미라클모닝, 최적화, 루틴 챌린지, 시간 관리, 뒤처지지 않으려면, 도태, 살아남기, 완벽한, 최고의, 점수, 달성률, 순위.
+- 영어, 이모지, 느낌표 금지.
+JSON 객체로만 답한다: {"feedback": "평가", "suggestions": ["안1", "안2", "안3"]}`;
+}
+
 /** ② 올해 목표 — 초안 평가·다듬기 */
 function buildGoalReviewPrompt(domain: string, keyword: string, meaning: string, year: number, draft: string) {
   const d = (DOMAINS as any)[domain] || DOMAINS.self_dev;
@@ -186,6 +204,25 @@ function parseReview(raw: unknown, kind: string, lines: string[] = []) {
     return { feedback, suggestions: items.map((x) => x.line), items };
   }
   return { feedback, suggestions: cleanSuggestions(o.suggestions || [], kind), items: [] };
+}
+
+/** 요청의 칸 — 최대 3칸, 길이를 자르고 초안 줄까지 나눠 둔다 */
+function readCells(raw: any[], kind: string) {
+  return raw.slice(0, 3).map((c) => ({
+    domain: String(c?.domain || ''),
+    keyword: cleanInput(c?.keyword, 40),
+    meaning: cleanInput(c?.meaning, 120),
+    goal: cleanInput(c?.goal, 300),
+    draft: kind === 'plan' ? '' : cleanInput(c?.draft, kind === 'goal' ? 300 : 120),
+    lines: kind === 'plan' ? draftLines(String(c?.draft ?? '').slice(0, 1200)) : [],
+  }));
+}
+
+/** 칸 하나의 지시문 — 써 둔 초안이 있으면 평가 + 다듬은 안, 없으면 처음부터 후보 3개 */
+function promptFor(kind: string, c: ReturnType<typeof readCells>[number], year: number, month: string) {
+  if (kind === 'goal') return c.draft ? buildGoalReviewPrompt(c.domain, c.keyword, c.meaning, year, c.draft) : buildGoalPrompt(c.domain, c.keyword, c.meaning, year);
+  if (kind === 'plan') return c.lines.length ? buildPlanReviewPrompt(c.domain, c.keyword, c.goal, month, c.lines) : buildPlanPrompt(c.domain, c.keyword, c.goal, month);
+  return c.draft ? buildMeaningReviewPrompt(c.domain, c.keyword, c.draft) : buildPrompt(c.domain, c.keyword, c.meaning);
 }
 
 /** 서울 기준 오늘 'YYYY-MM-DD' — 하루 상한을 세는 열쇠 */
@@ -251,6 +288,38 @@ function geminiText(data: any): string {
   return (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('');
 }
 
+/** 칸 하나의 추천 — 기본 모델 두 번, 막히면 예비 모델 두 번. 오류는 던지지 않고 빈 결과로(다른 칸을 살린다) */
+async function suggestOne(kind: string, cell: ReturnType<typeof readCells>[number], year: number, month: string) {
+  const review = !!cell.draft || cell.lines.length > 0;
+  const out = { review, feedback: '', suggestions: [] as string[], items: [] as { line: string; replaces: string }[], model: GEMINI_MODEL, error: '' };
+  const prompt = promptFor(kind, cell, year, month);
+  const systemInstruction = `당신은 「인생관리시스템」 책의 9블록 작성을 돕는 조용한 글쓰기 도우미입니다. 사용자의 관심을 사용자의 말로 이어 줍니다. ${review ? 'JSON 객체' : 'JSON 배열'}로만 답합니다.`;
+  for (const model of [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
+    for (let attempt = 0; attempt < 2 && out.suggestions.length < 2; attempt++) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY! },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: review ? 0.6 : 0.9, maxOutputTokens: review ? 900 : 600, responseMimeType: 'application/json', thinkingConfig: thinkingFor(model, 'minimal') },
+          }),
+        });
+        if (!r.ok) { out.error = `${model} ${r.status}`; if (r.status === 429 || r.status >= 500) { await new Promise((ok) => setTimeout(ok, 600 * (attempt + 1))); continue; } break; }
+        const text = geminiText(await r.json());
+        if (review) Object.assign(out, parseReview(text, kind, cell.lines));
+        else out.suggestions = cleanSuggestions(text, kind);
+        out.model = model;
+      } catch (e) {
+        console.error('[ai-block-suggest] 모델 호출', e);
+        out.error = `${model} network`;
+      }
+    }
+    if (out.suggestions.length >= 2) break;
+  }
+  return out;
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
   try {
@@ -268,15 +337,14 @@ serve(async (req) => {
     if (profile.expires_at && profile.expires_at < day) return reply(403, { error: 'User subscription expired' });
 
     const body = await req.json().catch(() => ({}));
-    const domain = String(body.domain || '');
     const kind = KINDS.includes(body.kind) ? body.kind : 'meaning';
-    const keyword = cleanInput(body.keyword, 40);
-    const meaning = cleanInput(body.meaning, 120);
-    const goal = cleanInput(body.goal, 300);
     const month = cleanInput(body.month, 20) || day.slice(0, 7);
     const year = Number(body.year) || Number(day.slice(0, 4));
-    if (!(domain in DOMAINS)) return reply(400, { error: 'domain must be self_dev | relationship | work_finance' });
-    if (!keyword) return reply(400, { error: 'keyword is required' });
+    // cells: 한 화면의 세 칸(최대 3)을 한 번에 — 하루 횟수도 한 번으로 센다. 없으면 예전처럼 한 칸
+    const batch = Array.isArray(body.cells);
+    const cells = readCells(batch ? body.cells : [body], kind);
+    if (!cells.length || cells.some((c) => !(c.domain in DOMAINS))) return reply(400, { error: 'domain must be self_dev | relationship | work_finance' });
+    if (cells.some((c) => !c.keyword)) return reply(400, { error: 'keyword is required' });
 
     // 하루 상한 — 2026-12-21부터 모든 AI 합쳐 10번(ai_daily). 성공한 추천만 센다. block_suggest는 기능별 통계로만 계속 센다
     const aiCap = await aiDailyCheck(supabase, user.id);
@@ -285,46 +353,19 @@ serve(async (req) => {
       .eq('user_id', user.id).eq('scope', 'block_suggest').eq('period_key', day).maybeSingle();
     const used = counter?.count || 0;
 
-    // 써 둔 초안이 있으면(목표·실천계획) 평가 + 다듬은 안, 없으면 처음부터 후보 3개
-    const draft = kind === 'goal' ? cleanInput(body.draft, 300) : '';
-    const lines = kind === 'plan' ? draftLines(String(body.draft ?? '').slice(0, 1200)) : [];
-    const review = !!draft || lines.length > 0;
-    const prompt = kind === 'goal' ? (draft ? buildGoalReviewPrompt(domain, keyword, meaning, year, draft) : buildGoalPrompt(domain, keyword, meaning, year))
-      : kind === 'plan' ? (lines.length ? buildPlanReviewPrompt(domain, keyword, goal, month, lines) : buildPlanPrompt(domain, keyword, goal, month))
-      : buildPrompt(domain, keyword, meaning);
-    const systemInstruction = `당신은 「인생관리시스템」 책의 9블록 작성을 돕는 조용한 글쓰기 도우미입니다. 사용자의 관심을 사용자의 말로 이어 줍니다. ${review ? 'JSON 객체' : 'JSON 배열'}로만 답합니다.`;
-    let suggestions: string[] = [];
-    let feedback = '';
-    let items: { line: string; replaces: string }[] = [];
-    let usedModel = GEMINI_MODEL;
-    let lastErr = '';
-    for (const model of [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
-      for (let attempt = 0; attempt < 2 && suggestions.length < 2; attempt++) {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY! },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: review ? 0.6 : 0.9, maxOutputTokens: review ? 900 : 600, responseMimeType: 'application/json', thinkingConfig: thinkingFor(model, 'minimal') },
-          }),
-        });
-        if (!r.ok) { lastErr = `${model} ${r.status}`; if (r.status === 429 || r.status >= 500) { await new Promise((ok) => setTimeout(ok, 600 * (attempt + 1))); continue; } break; }
-        const data = await r.json();
-        const text = geminiText(data);
-        if (review) ({ feedback, suggestions, items } = parseReview(text, kind, lines));
-        else suggestions = cleanSuggestions(text, kind);
-        usedModel = model;
-      }
-      if (suggestions.length >= 2) break;
-    }
-    if (suggestions.length < 2) return reply(502, { error: 'ai_failed', message: '지금은 추천을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.', detail: lastErr });
+    const results = await Promise.all(cells.map((c) => suggestOne(kind, c, year, month)));
+    const good = results.filter((r) => r.suggestions.length >= 2);
+    if (!good.length) return reply(502, { error: 'ai_failed', message: '지금은 추천을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.', detail: results[0].error });
 
     await supabase.from('ai_usage_counters').upsert(
       { user_id: user.id, scope: 'block_suggest', period_key: day, count: used + 1 },
       { onConflict: 'user_id,scope,period_key' },
     );
     const aiDaily = await aiDailyTake(supabase, user.id, aiCap);
-    return reply(200, { success: true, kind, review, feedback, items, suggestions, remaining: aiDaily.remaining, used: aiDaily.used, ai_daily: aiDaily, model: usedModel, prompt_version: PROMPT_VERSION });
+    const common = { success: true, kind, remaining: aiDaily.remaining, used: aiDaily.used, ai_daily: aiDaily, model: good[0].model, prompt_version: PROMPT_VERSION };
+    const view = ({ review, feedback, items, suggestions }: any) => ({ review, feedback, items, suggestions });
+    // 세 칸 중 못 만든 칸은 null — 만든 칸은 그대로 보여 준다
+    return reply(200, batch ? { ...common, results: results.map((r) => (r.suggestions.length >= 2 ? view(r) : null)) } : { ...common, ...view(good[0]) });
   } catch (e) {
     console.error('[ai-block-suggest]', e);
     return reply(500, { error: 'Internal server error' });
