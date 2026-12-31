@@ -13,11 +13,18 @@ import { arrangeToday } from '../shell/todayBoard.js';
 import { mountPhoto } from '../shell/photoWidget.js';
 import { mountQuote } from '../features/quotes/index.js';
 import { mountTodayTimer } from '../shell/todayTimer.js';
+import { setTodoDone } from '../services/completeItem.js';
 import { mountRoutineExtras, checkReflectionLinked } from '../shell/todayRoutineExtras.js';
 import { progressStep, isProgressMode, setTodoStarted } from '../shell/todoProgress.js';
 import { mountTodoTimePanel, timeBadgeHtml } from '../shell/todoTime.js';
 import { openGcalImport } from '../features/gcalImport/gcalImport.js';
 import { mountTodayAreas } from '../shell/todayAreas.js';
+
+// 집중 타이머에서 완료하면 지금 보이는 목록도 바로 바꾼다(오늘 화면이 떠 있을 때만)
+let refreshLists = null;
+window.addEventListener('led:item-completed', () => {
+  if (document.getElementById('todos-content')) refreshLists?.();
+});
 
 export async function renderToday() {
   // ✅ 페이지 진입 시 필터 초기화 (다른 탭에서 돌아올 때 필터 상태 리셋)
@@ -430,6 +437,7 @@ export async function renderToday() {
       mountPhoto(document.getElementById('photo-content'));
       mountQuote(document.getElementById('quote-content'), { userId: profile.id, getToday: () => getToday(timezone), chipsHost: document.getElementById('quote-sets-host') });
       mountTodayTimer(document.getElementById('timer-content'), { userId: profile.id });
+      refreshLists = () => Promise.all([loadRoutines(selectedDate, profile), loadTodos(selectedDate, profile, timezone)]);
       mountRoutineExtras(profile.id); // 루틴 영역·시각 표시, 성찰 연결 (2단계 — 테이블 없으면 조용히 건너뜀)
       // 루틴·할일·성찰은 서로 다른 영역에 그리므로 동시에 불러온다 (2026-09-13 P0-3: 직렬 대기 제거)
       await Promise.all([
@@ -2668,67 +2676,9 @@ async function handleDragDrop(draggedTodoId, targetTodoId, insertBefore, targetC
 
 async function toggleTodoDone(todoId, isDone) {
   if (syncingTodo) return; // 동기화 중이면 무시
-  
   try {
     syncingTodo = true;
-    
-    // todos 업데이트
-    const { data: todo, error: todoError } = await supabase
-      .from('todos')
-      .update({
-        is_done: isDone,
-        done_at: isDone ? new Date().toISOString() : null
-      })
-      .eq('id', todoId)
-      .select()
-      .single();
-
-    if (todoError) throw todoError;
-
-    // 동기화: project_task_id가 있으면 프로젝트 할일도 업데이트
-    if (todo && todo.project_task_id) {
-      // 모든 연결된 todos 조회 (현재 활성 할일만 체크)
-      const { data: allTodos, error: todosError } = await supabase
-        .from('todos')
-        .select('is_done')
-        .eq('project_task_id', todo.project_task_id)
-        .is('deleted_at', null)
-        .is('carried_over_at', null)  // 이월된 원본 할일 제외
-        .is('skipped_at', null);       // 포기된 원본 할일 제외
-
-      if (todosError) {
-        console.error('Error fetching todos for sync:', todosError);
-      } else if (allTodos && allTodos.length > 0) {
-        // 모든 todos가 완료되었는지 확인
-        const allDone = allTodos.every(t => t.is_done);
-        
-        const { error: projectTaskError } = await supabase
-          .from('project_tasks')
-          .update({
-            is_done: allDone,
-            done_at: allDone ? new Date().toISOString() : null
-          })
-          .eq('id', todo.project_task_id);
-
-        if (projectTaskError) {
-          console.error('Error syncing project task:', projectTaskError);
-          // 프로젝트 할일 동기화 실패해도 계속 진행
-        }
-      } else {
-        // todos가 없으면 프로젝트 할일도 미완료로 설정
-        const { error: projectTaskError } = await supabase
-          .from('project_tasks')
-          .update({
-            is_done: false,
-            done_at: null
-          })
-          .eq('id', todo.project_task_id);
-
-        if (projectTaskError) {
-          console.error('Error syncing project task (no todos):', projectTaskError);
-        }
-      }
-    }
+    await setTodoDone(todoId, isDone); // 이어진 프로젝트 할일까지 맞춘다
   } catch (error) {
     console.error('Error toggling todo:', error);
     toast('할일 상태 변경 중 오류가 발생했습니다.');

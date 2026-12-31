@@ -45,7 +45,7 @@ export function esc(v) {
  * 한 번 호출한다. 다시 부르면 앞의 것을 정리하고 새로 시작한다(진행 중 타이머는 저장소에 있으니 이어진다).
  * @param {object} [o]
  * @param {object} [o.store]          저장 어댑터 (기본 createLocalStore())
- * @param {(target)=>void} [o.onComplete]   「다 끝났어요」 — 실제 체크는 오늘 화면이 한다
+ * @param {(target)=>void} [o.onComplete]   「다 끝났어요」 — 실제 완료 저장은 부르는 쪽(shell/todayTimer.js)이 한다. 두 번째 값 {date} = 집중한 날
  * @param {({kind,id,date,minutes,added})=>void} [o.onSpentChange]  누적이 바뀔 때마다. minutes = 그 대상·그날의 새 누적
  * @param {()=>string} [o.getToday]   'YYYY-MM-DD' (기본: Asia/Seoul 오늘)
  * @param {()=>Array<{kind,id,title}>} [o.getTargets]  고르기 화면의 할일·루틴 목록 (없으면 「그냥 집중」만)
@@ -365,7 +365,7 @@ function completeDone() {
   if (!done || done.status !== 'done' || !done.target) return;
   const target = { ...done.target };
   dismissDone();
-  try { S.onComplete(target); } catch (e) { console.error('[focusTimer] onComplete 오류', e); }
+  try { S.onComplete(target, { date: done.date }); } catch (e) { console.error('[focusTimer] onComplete 오류', e); }
 }
 
 function dismissDone() {
