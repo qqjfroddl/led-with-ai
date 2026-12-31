@@ -140,6 +140,7 @@
 /* 9블록 「의미 한 줄」 AI 추천 (2026-11-30) — 후보는 고르는 버튼, 고르면 입력칸에 채워진다 */
 .plan-ai { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .1rem 0 .4rem; }
 .plan-ai-btn { display: inline-flex; align-items: center; gap: .3rem; min-height: 32px; padding: 0 .7rem; border: 1px solid var(--t-accent-line); border-radius: 999px; background: var(--t-accent-soft); color: var(--t-accent); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+html[data-theme="warm"] .plan-ai-btn { border-radius: var(--t-radius-btn); } /* 저장·취소와 나란히 있는 단추라 모양을 맞춘다. paper.css(@layer theme)에 두면 위 줄에 진다 */
 .plan-ai-btn svg { width: 14px; height: 14px; }
 .plan-ai-btn:disabled { opacity: .6; cursor: progress; }
 .plan-ai-note { font-size: .74rem; color: var(--t-muted); }
