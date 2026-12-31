@@ -328,8 +328,21 @@ html[data-theme="koikos-night"] {
 :root .theme-menu { border-radius: var(--t-radius-lg); }
 
 
-/* 로그인 화면 로고: 이미지 자체가 흰 바탕이라 종이 위에 각진 흰 판으로 떴다 → 종이 카드로 감싼다 */
-:root .auth-logo { border-radius: var(--t-radius-lg); border: 1px solid var(--t-line); box-shadow: var(--t-shadow); background: #fff; }
+/* 로그인·신청 페이지 로고: 9블록 마크 + 이름 (src/components/brandLogo.js · apply.html). 크기는 --bl 하나로 조절 */
+.brand-logo { --bl: 78px; display: flex; align-items: center; justify-content: center; gap: calc(var(--bl) * .17); word-break: keep-all; }
+/* 메뉴 마크 .c1-mark(shell.css, 22px 고정)와 이름을 나눠 쓴다 */
+.brand-logo-mark { width: var(--bl); height: var(--bl); flex: none; display: block; }
+.brand-logo svg .c1-off { fill: #C9D6CF; }
+.brand-logo svg .c1-on { fill: #2B5A4A; }
+.brand-logo-text { text-align: left; }
+.brand-logo-text small { display: block; font-size: calc(var(--bl) * .19); line-height: 1.3; font-weight: 500; color: var(--t-text2); }
+.brand-logo-text b { display: block; font-size: calc(var(--bl) * .39); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; color: var(--t-text); }
+html.is-dark .auth-logo svg .c1-on { fill: #5E8F7B; }
+html.is-dark .auth-logo svg .c1-off { fill-opacity: .3; }
+:root .auth-login { box-sizing: border-box; width: 100%; max-width: 584px; padding-inline: 1rem; }
+:root .auth-logo { box-sizing: border-box; max-width: 520px; padding: 2.6rem .5rem; border-radius: var(--t-radius-lg); border: 1px solid var(--t-line); box-shadow: var(--t-shadow); background: var(--t-surface); }
+@media (max-width: 379px) { .brand-logo { --bl: 66px; } }
+@media (min-width: 600px) { .auth-logo .brand-logo { --bl: 112px; } :root .auth-logo { padding: 3.5rem 1rem; } }
 
 /* 기간 선택 목록(주·월·연 선택기, 목표 연도·월 선택): 옛 인라인 색 + onmouseover를 옮겼다.
    옛 onmouseout이 배경을 'white'로 되돌려 밤의 종이에서 흰 판이 뜨던 문제도 같이 없어진다 */

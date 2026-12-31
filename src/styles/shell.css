@@ -13,6 +13,8 @@
     column-gap: 1.5rem;
     align-items: start;
   }
+  /* 로그인·승인 대기 화면에는 메뉴가 없다. 빈 메뉴 칸 때문에 카드가 오른쪽으로 밀리던 것 (2026-12-31 소장님 지적) */
+  html[data-menu="side"] #app:has(> .auth-container) { display: block; }
   html[data-menu="side"] .app-side {
     display: flex; flex-direction: column; gap: 1rem;
     grid-column: 1; grid-row: 1 / span 6;

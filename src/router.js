@@ -16,6 +16,7 @@ import { renderPending } from './pages/pending.js';
 import { renderRejected } from './pages/rejected.js';
 import { renderExpired } from './pages/expired.js';
 import { renderNavigation, wrapAppColumn } from './components/navigation.js';
+import { brandLogoHtml } from './components/brandLogo.js';
 import { getSelectedDate, shiftSelectedDate, formatSelectedDate, resetSelectedDate, setSelectedDate } from './state/dateState.js';
 import { getToday } from './utils/date.js';
 
@@ -349,9 +350,9 @@ class Router {
       if (!profile) {
         console.log('Router: No profile, showing login screen');
         app.innerHTML = `
-          <div class="auth-container">
+          <div class="auth-container auth-login">
             <div class="auth-logo-wrapper">
-              <img src="/logo.webp" width="1200" height="634" alt="인생관리시스템" class="auth-logo" fetchpriority="high" onerror="this.style.display='none'" />
+              <div class="auth-logo">${brandLogoHtml()}</div>
               <button id="login-btn" class="auth-login-btn">
                 <svg class="mr-4px" width="20" height="20" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>

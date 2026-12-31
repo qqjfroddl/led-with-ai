@@ -343,4 +343,4 @@ supabase secrets set GEMINI_API_KEY=your_gemini_api_key
 - luxon·flatpickr(한국어 로케일·CSS 포함)·lucide는 `src/vendor.js`에서 번들에 넣고 `window.luxon` / `window.flatpickr` / `window.lucide` 전역으로 건다. 화면 코드는 전역을 그대로 쓴다.
 - CDN(unpkg `lucide@latest`, jsdelivr)을 쓰지 않는 이유: `@latest`는 매번 리다이렉트를 타고 캐시가 짧아 외부 도메인 5개 왕복이 첫 화면을 붙잡았다. 번들은 파일명에 해시가 붙어 1년 캐시(`vercel.json` headers).
 - lucide는 **쓰는 아이콘만** 이름으로 가져온다(`icons` 전체를 가져오면 3,600개가 다 들어가 850KB). 화면에 새 `data-lucide="이름"`을 넣으면 `src/vendor.js`의 import와 `icons` 객체에 같이 추가한다. 빠지면 콘솔에 `icon name was not found` 경고가 뜨고 그 자리가 빈다.
-- 로고: `public/logo.webp`(1200px, 30KB)를 로그인 화면에, `public/og.jpg`(60KB)를 공유 카드에 쓴다. 원본 4.2MB PNG(`logo.png`)는 배포하지 않는다.
+- 로고(2026-12-31 소장님 결정): 로그인 화면·신청 페이지는 9블록 마크 + 이름(`src/components/brandLogo.js`, 모양은 `paper.css`의 `.brand-logo`), 공유 카드는 같은 모양의 `public/og.jpg`. 카드 그림을 바꾸면 주소 뒤 `?v=`도 올린다(카톡이 옛 그림을 기억한다). 예전 붓글씨 로고는 `public/logo.webp`·원본 `logo.png`(배포하지 않음)로 보관만 한다.

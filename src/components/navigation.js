@@ -2,9 +2,8 @@ import { toast } from '../utils/toast.js';
 import { signOut } from '../utils/auth.js';
 import { formatSelectedDate, getSelectedDate } from '../state/dateState.js';
 import { getToday } from '../utils/date.js';
+import { C1_MARK } from './brandLogo.js';
 
-// 앱 마크 C1 — 관심 지도 9칸 중 오늘 한 칸(2026-11-30 소장님 결정, 도영 자산 logo-mark-transparent.svg). 색은 shell.css(.c1-mark)
-const C1_MARK = (cls = '') => `<svg class="c1-mark ${cls}" viewBox="0 0 100 100" aria-hidden="true"><rect class='c1-off' x='11.00' y='11.00' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='38.17' y='11.00' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='65.33' y='11.00' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='11.00' y='38.17' width='23.67' height='23.67' rx='5.5'/><rect class='c1-on' x='38.17' y='38.17' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='65.33' y='38.17' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='11.00' y='65.33' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='38.17' y='65.33' width='23.67' height='23.67' rx='5.5'/><rect class='c1-off' x='65.33' y='65.33' width='23.67' height='23.67' rx='5.5'/></svg>`;
 
 /**
  * 네비게이션 바 렌더링 (헤더 포함)
