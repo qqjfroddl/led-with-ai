@@ -17,6 +17,7 @@ import { renderRejected } from './pages/rejected.js';
 import { renderExpired } from './pages/expired.js';
 import { renderNavigation, wrapAppColumn } from './components/navigation.js';
 import { brandLogoHtml } from './components/brandLogo.js';
+import { inApp, inAppNoticeHtml, homeHintHtml, wireInAppNotice } from './components/inappNotice.js';
 import { getSelectedDate, shiftSelectedDate, formatSelectedDate, resetSelectedDate, setSelectedDate } from './state/dateState.js';
 import { getToday } from './utils/date.js';
 
@@ -353,7 +354,8 @@ class Router {
           <div class="auth-container auth-login">
             <div class="auth-logo-wrapper">
               <div class="auth-logo">${brandLogoHtml()}</div>
-              <button id="login-btn" class="auth-login-btn">
+              ${inAppNoticeHtml()}
+              <button id="login-btn" class="auth-login-btn"${inApp() ? ' hidden' : ''}>
                 <svg class="mr-4px" width="20" height="20" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                   <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
@@ -362,11 +364,13 @@ class Router {
                 </svg>
                 Google로 로그인
               </button>
+              ${homeHintHtml()}
             </div>
             <div class="mt-1rem c-danger d-none" id="login-error"></div>
           </div>
         `;
         
+        wireInAppNotice(app); // 카카오톡 등 앱 안의 브라우저: 바깥 브라우저로 열기·주소 복사
         // 로그인 버튼 이벤트 핸들러 (에러 처리 포함)
         const loginBtn = document.getElementById('login-btn');
         if (loginBtn) {

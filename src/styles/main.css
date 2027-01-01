@@ -1528,6 +1528,20 @@ html.is-dark .confirm::backdrop { background: rgba(0,0,0,.6); }
 .welcome-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.45rem; color: var(--t-text2, #574E45); font-size: 0.93rem; line-height: 1.55; }
 .welcome-list b { color: var(--t-text, #2A2622); }
 .welcome-note { font-size: 0.88rem; }
+
+/* 로그인 화면 안내: 앱 안의 브라우저(카카오톡 등)에서 열렸을 때, 홈 화면에 추가 */
+.auth-login-btn[hidden] { display: none; }
+.inapp-notice { width: 100%; text-align: left; padding: 1rem 1.1rem; border-radius: var(--t-radius-lg, 14px); background: var(--t-surface); border: 2px solid var(--t-accent); display: grid; gap: 0.5rem; word-break: keep-all; }
+.inapp-notice b { font-size: 1.1rem; color: var(--t-text); line-height: 1.35; }
+.auth-container .inapp-notice p { margin: 0; font-size: 1rem; line-height: 1.6; color: var(--t-text2); }
+.inapp-notice small { font-size: 0.88rem; line-height: 1.55; color: var(--t-muted); }
+.inapp-notice .inapp-msg:empty { display: none; }
+.inapp-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.inapp-actions button { min-height: 44px; padding: 0 1rem; border-radius: var(--t-radius-btn, 10px); font-size: 1rem; font-weight: 600; cursor: pointer; white-space: nowrap; background: var(--t-surface); color: var(--t-text); border: 1px solid var(--t-line2); }
+.inapp-actions .inapp-open { background: var(--t-accent); color: var(--t-on-accent); border-color: var(--t-accent); }
+.home-hint { width: 100%; text-align: left; font-size: 0.92rem; line-height: 1.6; color: var(--t-text2); word-break: keep-all; }
+.home-hint summary { cursor: pointer; text-align: center; color: var(--t-muted); padding: 0.4rem 0; }
+.auth-container .home-hint p { margin: 0.5rem 0 0; font-size: 0.92rem; color: var(--t-text2); }
 } /* @layer base */
 
 /* ============================================================
