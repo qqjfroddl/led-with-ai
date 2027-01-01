@@ -172,6 +172,12 @@ export function goalYears(year, monthStart) {
   return [...new Set([year, year - 1, my, my - 1])];
 }
 
+/** 켜 둔 화면에서 날이 바뀌었다 — 「오늘이 속한 해·달」을 보고 있었으면 새 해·달로 옮긴다(2027-01-01). 일부러 연 다른 해·달은 그대로 */
+export function rollDay({ today, year, month }, now) {
+  const y = (d) => Number(d.slice(0, 4)); const m = (d) => `${d.slice(0, 7)}-01`;
+  return { today: now, year: year === y(today) ? y(now) : year, month: month === m(today) ? m(now) : month };
+}
+
 export function cleanGoal(raw) {
   const value = String(raw ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join('\n');
   if (!value) return { ok: false, message: '올해 목표를 한 줄 적어 주세요.' };

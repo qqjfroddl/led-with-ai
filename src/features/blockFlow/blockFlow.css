@@ -111,3 +111,4 @@ button.bf-gc { cursor: pointer; }
   .bf-left { display: block; position: sticky; top: 88px; }
   .bf-two .bf-eb { display: none; }
 }
+.bf-allset { align-self: center; font-size: .85rem; color: var(--t-muted); word-break: keep-all; }

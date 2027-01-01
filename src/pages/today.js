@@ -6,6 +6,7 @@ import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getSelectedDate, formatSelectedDate, shiftSelectedDate, resetSelectedDate, setSelectedDate } from '../state/dateState.js';
 import { getToday, getDDay } from '../utils/date.js';
+import { carryNote, closeCarryNote } from '../services/routineCarry.js';
 import { topDisplayOrder } from '../utils/todoOrder.js';
 import { loadCategoryOrder, saveCategoryOrder, normalizeCategoryOrder } from '../utils/categoryOrder.js';
 import { router } from '../router.js';
@@ -38,6 +39,7 @@ export async function renderToday() {
   const timezone = profile.timezone || 'Asia/Seoul';
   const selectedDate = getSelectedDate(timezone);
   const today = getToday(timezone);
+  const carried = carryNote(selectedDate);
 
   const html = `
     <!-- 오늘 루틴 -->
@@ -56,6 +58,7 @@ export async function renderToday() {
         </div>
       </div>
       <div class="d-block" id="routines-content">
+        ${carried ? `<p class="rt-carry" id="rt-carry"><span>${carried}</span> <a href="#/goals">고치기</a><button type="button" id="rt-carry-close">닫기</button></p>` : ''}
         <div class="d-grid gtc-1fr-auto-1fr-auto-1fr gap-1rem ai-start">
           <!-- 모닝루틴 -->
           <div id="morning-routines">
@@ -434,6 +437,7 @@ export async function renderToday() {
       dragAndDropInitialized = false;
       
       arrangeToday(); // 꾸미기: 카드 순서·좌우·숨김 (인생관리 2.0)
+      document.getElementById('rt-carry-close')?.addEventListener('click', () => { closeCarryNote(); document.getElementById('rt-carry')?.remove(); });
       mountPhoto(document.getElementById('photo-content'));
       mountQuote(document.getElementById('quote-content'), { userId: profile.id, getToday: () => getToday(timezone), chipsHost: document.getElementById('quote-sets-host') });
       mountTodayTimer(document.getElementById('timer-content'), { userId: profile.id });

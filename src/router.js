@@ -20,6 +20,7 @@ import { brandLogoHtml } from './components/brandLogo.js';
 import { inApp, inAppNoticeHtml, homeHintHtml, wireInAppNotice } from './components/inappNotice.js';
 import { getSelectedDate, shiftSelectedDate, formatSelectedDate, resetSelectedDate, setSelectedDate } from './state/dateState.js';
 import { getToday } from './utils/date.js';
+import { ensureMonthRoutines } from './services/routineCarry.js';
 
 class Router {
   constructor() {
@@ -484,6 +485,7 @@ class Router {
       
       app.innerHTML = '<div id="loading">로딩 중...</div>';
       try {
+        await ensureMonthRoutines(profile); // 새 달이면 지난 루틴을 이어 둔다(달마다 한 번만 확인)
         const result = await renderFn();
         const content = typeof result === 'string' ? result : result?.html || '';
         console.log('Router: Content rendered, updating DOM');

@@ -9,15 +9,16 @@ import { toast } from '../utils/toast.js';
 import { confirmDialog } from '../utils/confirm.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getToday } from '../utils/date.js';
+import { ensureMonthRoutines } from '../services/routineCarry.js';
 import { supabase } from '../config/supabase.js';
 import {
-  DOMAINS, PROMPTS, LIMITS, buildGrid, orderedBlocks, hasAnyBlock, currentGoal, goalHistory, goalLines, goalOneLine, planFor,
+  rollDay, DOMAINS, PROMPTS, LIMITS, buildGrid, orderedBlocks, hasAnyBlock, currentGoal, goalHistory, goalLines, goalOneLine, planFor,
   monthStartOf, shiftMonth, cleanKeyword, cleanMeaning, cleanGoal, cleanPlan, splitByBlock,
   isRecurringActive, describeRepeat, formatMonthDay, keywordExamples, neighborPosition, planExamples,
 } from '../utils/lifeBlocks.js';
 import * as repo from '../services/lifeBlocksRepo.js';
 import { suggest } from '../features/blockAi/blockAi.js';
-import { newExample, restoreFlow, introHtml, flowHtml, resumeHtml, afterFlowRender, submitFlow, onFlowClick, onFlowInput, onFlowKey, COPY_LABEL, copyList } from '../features/blockFlow/blockFlow.js';
+import { newExample, restoreFlow, introHtml, flowHtml, resumeHtml, afterFlowRender, submitFlow, onFlowClick, onFlowInput, onFlowKey, COPY_LABEL, goalsFull, copyList } from '../features/blockFlow/blockFlow.js';
 import { applyPick } from '../features/blockFlow/flowModel.js';
 import { blockMonthSummary, monthRoutines, monthEndOf, SLOT_LABEL, routineKey, routineLine } from '../utils/blockMonth.js';
 import { readsByBlock, readSummary, summaryLine, canCountRead } from '../utils/planReads.js';
@@ -89,11 +90,25 @@ export async function renderPlan() {
       root.addEventListener('keydown', onFlowKey);
       root.addEventListener('submit', onSubmit);
       root.addEventListener('toggle', (e) => { if (e.target.classList?.contains('plan-unlinked')) S.unlinkedOpen = e.target.open; }, true); // toggle은 버블링하지 않아 잡기(capture)로
-      if (!keyBound) { document.addEventListener('keydown', onKey); keyBound = true; }
+      if (!keyBound) {
+        document.addEventListener('keydown', onKey); keyBound = true;
+        document.addEventListener('visibilitychange', checkDay); setInterval(checkDay, 60000);
+      }
       renderIntro();
       await reload();
     },
   };
+}
+
+/** 켜 둔 채 해·달이 바뀌면 새 해·달로. 무언가 적고 있으면 기다린다(쓰던 글을 지우지 않는다) */
+async function checkDay() {
+  const root = document.getElementById('plan-root');
+  if (!root || document.visibilityState === 'hidden' || S.busy) return;
+  const now = getToday();
+  if (now === S.today || !S.data || S.flow || root.querySelector('form, textarea') || document.querySelector('dialog[open]')) return;
+  Object.assign(S, rollDay(S, now));
+  await ensureMonthRoutines(S.profile);
+  await reload();
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 데이터
@@ -326,7 +341,7 @@ function filledHtml() {
 const bulkBtn = (step, label) => `<button type="button" class="plan-btn plan-btn-ghost" data-act="fl-edit" data-v="${step}">${label}</button>`;
 
 /** 비어 있는 칸에 작년 목표·지난달 계획을 한 번에 — 복사할 것이 있을 때만 보인다(2027-01-01 소장님) */
-const copyBtn = (kind) => (copyList(S, kind).length ? `<button type="button" class="plan-btn plan-btn-ghost" data-act="copy-last" data-kind="${kind}">${COPY_LABEL[kind]}</button>` : '');
+const copyBtn = (kind) => (kind === 'goal' && goalsFull(S) ? `<span class="bf-allset">${S.year}년 목표가 모두 적혀 있습니다</span>` : copyList(S, kind).length ? `<button type="button" class="plan-btn plan-btn-ghost" data-act="copy-last" data-kind="${kind}">${COPY_LABEL[kind]}</button>` : '');
 
 function selectedDomainAttr() {
   if (!S.selected) return '';

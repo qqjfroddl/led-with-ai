@@ -3,7 +3,8 @@
 // 환경변수: PUSH_TICK_SECRET(호출 인증), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL|VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 import webpush from 'web-push';
 import { timingSafeEqual } from 'node:crypto';
-import { planReminders, planTodoReminders, clockIn } from './_lib/push-rules.js';
+import { planReminders, planTodoReminders, clockIn, isDueNow } from './_lib/push-rules.js';
+import { carryRoutines } from '../src/utils/routineCarry.js';
 
 const json = (res, code, body) => { res.statusCode = code; res.setHeader('content-type', 'application/json; charset=utf-8'); res.end(JSON.stringify(body)); };
 
@@ -60,6 +61,25 @@ function rest(c) {
   };
 }
 
+/** 새 달 루틴 이어가기(앱을 아직 안 연 사람) — 앱의 src/services/routineCarry.js와 같은 일을 서버 키로 */
+function carryStore(db, userId) {
+  const mine = (month) => `monthly_plans?user_id=eq.${userId}&month_start=eq.${month}&source=eq.manual`;
+  const plan = async (month) => (await db.get(`${mine(month)}&select=daily_routines`))[0] || null;
+  return {
+    plan,
+    pastPlans: (month) => db.get(`monthly_plans?user_id=eq.${userId}&source=eq.manual&month_start=lt.${month}&daily_routines=not.is.null&select=month_start,daily_routines&order=month_start.desc&limit=60`),
+    activeIds: async (month) => (await db.get(`routines?user_id=eq.${userId}&schedule->>type=eq.monthly&schedule->>month=eq.${month}&deleted_at=is.null&select=id`)).map((r) => r.id),
+    insertRows: async (rows) => (await db.insertNew('routines', rows, 'id')).map((r) => r.id),
+    async savePlan(month, before, daily) {
+      if (!before) return (await db.insertNew('monthly_plans', [{ user_id: userId, month_start: month, source: 'manual', status: 'draft', daily_routines: daily }], 'user_id,month_start,source')).length > 0;
+      const old = before.daily_routines == null ? 'is.null' : `eq.${encodeURIComponent(JSON.stringify(before.daily_routines))}`;
+      await db.patch(`${mine(month)}&daily_routines=${old}`, { daily_routines: daily });
+      return (await plan(month))?.daily_routines?.carried_from === daily.carried_from;
+    },
+    retire: (ids) => db.patch(`routines?id=in.${inList(ids)}`, { is_active: false, deleted_at: new Date().toISOString() }),
+  };
+}
+
 const inList = (ids) => `(${[...new Set(ids)].map((x) => `"${x}"`).join(',')})`;
 
 /** 집중 타이머 끝 — 늦게 깨어나도 10분 넘게 지난 알림은 보내지 않는다(이미 의미 없음) */
@@ -109,6 +129,14 @@ export async function tick({ now = new Date(), c = config(), db = rest(c), send 
       db.get(`daily_reflections?user_id=in.${inList(targets)}&date=in.(${days.join(',')})&select=user_id,date`),
     ]);
     const tSet = new Set(targets);
+    // 지금 울릴 루틴이 있는데 새 달 루틴이 비어 있으면 먼저 이어 준다 — 앱을 안 열어도 1일 아침부터 알림이 온다
+    const dueUsers = [...new Set(settings.filter((s) => tSet.has(s.user_id) && isDueNow(clockIn(now, tz.get(s.user_id)).minutes, s.time_of_day)).map((s) => s.user_id))];
+    await Promise.all(dueUsers.map(async (u) => {
+      const monthStart = `${clockIn(now, tz.get(u)).date.slice(0, 7)}-01`;
+      if (routines.some((r) => r.user_id === u && r.schedule?.type === 'monthly' && r.schedule.month === monthStart)) return;
+      try { routines.push(...(await carryRoutines(carryStore(db, u), { userId: u, monthStart })).rows); }
+      catch (e) { console.warn('[push-tick] 새 달 루틴 이어가기 실패', e.message); } // 다른 알림은 보낸다
+    }));
     plan = [...freshAlarms.filter((a) => tSet.has(a.user_id)).map((a) => ({
       user_id: a.user_id, kind: 'timer', ref: a.due_at, day: clockIn(now, tz.get(a.user_id)).date, once: true,
       title: a.title ? `⏰ 「${a.title}」 ${a.minutes ? `${a.minutes}분 ` : ''}끝` : `⏰ 집중 ${a.minutes ? `${a.minutes}분 ` : ''}끝`,

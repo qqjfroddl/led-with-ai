@@ -22,6 +22,8 @@ const monthNo = (S) => Number(S.month.slice(5, 7));
 // 작년 목표·지난달 계획 복사 — 지도 화면(저장까지)과 쓰는 중 화면(칸에만 넣기)이 같은 목록을 쓴다
 export const COPY_LABEL = { goal: '작년 목표 복사하기', plan: '지난달 계획 복사하기' };
 export const copyList = (S, key) => copyable(cellsOf(S), key, { year: S.year, month: S.month, today: S.today, draft: S.flow?.draft });
+/** 키워드가 있는 칸에 그해 목표가 다 있나 — 복사 단추가 말없이 사라지지 않게 알려 준다 */
+export const goalsFull = (S) => { const c = cellsOf(S).filter((x) => x.id); return c.length > 0 && c.every((x) => x.goal.trim()); };
 const flowCopyBtn = (S) => (COPY_LABEL[keyOf(S)] && copyList(S, keyOf(S)).length
   ? `<button type="button" class="plan-btn plan-btn-ghost bf-copy" data-act="fl-copy">${COPY_LABEL[keyOf(S)]}</button>` : '');
 

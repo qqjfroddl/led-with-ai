@@ -102,3 +102,28 @@ test('할일 알림: 기기로 한 번만 보낸다(push_log)', async () => {
   assert.equal(got[0], '22:10 고객사 미팅');
   assert.deepEqual(await tick({ now: new Date('2026-11-30T13:02:00Z'), c, db, send }), { picked: 0, sent: 0 });
 });
+
+test('새 달 1일: 앱을 안 열어도 지난달 루틴을 이어 알림을 보낸다', async () => {
+  const t = base(); t.routines = [];
+  const rows = {}; const db = fakeDb(t); const get = db.get; const ins = db.insertNew;
+  db.get = async (path) => {
+    if (!path.startsWith('monthly_plans')) return get(path);
+    return path.includes('month_start=lt.') ? [{ month_start: '2026-12-01', daily_routines: { night: ['성찰노트'] } }] : rows.monthly_plans || [];
+  };
+  db.insertNew = async (table, list, key) => { if (table === 'push_log') return ins(table, list); (rows[table] ||= []).push(...list); rows[`${table}-key`] = key; return list; };
+  const got = []; const send = async (s, p) => { got.push(JSON.parse(p).title); };
+  const jan = new Date('2027-01-01T13:01:00Z');
+  assert.deepEqual(await tick({ now: new Date('2027-01-01T03:00:00Z'), c, db, send }), { picked: 0, sent: 0 }); // 울릴 시각이 아니면 아무것도 안 만든다
+  assert.equal(rows.routines, undefined);
+  assert.deepEqual(await tick({ now: jan, c, db, send }), { picked: 1, sent: 2 });
+  assert.deepEqual(got, ['성찰노트', '성찰노트']);
+  assert.equal(rows.routines[0].schedule.month, '2027-01-01'); assert.equal(rows['routines-key'], 'id');
+  assert.equal(rows.monthly_plans[0].daily_routines.carried_from, '2026-12-01');
+});
+
+test('이어가기가 실패해도 다른 알림은 보낸다', async () => {
+  const t = base(); t.routines = []; t.notification_prefs = [{ user_id: 'u1', morning_time: '22:00:00', evening_time: null }];
+  const db = fakeDb(t); const get = db.get;
+  db.get = async (p) => { if (p.startsWith('monthly_plans')) throw new Error('끊김'); return get(p); };
+  assert.equal((await tick({ now, c, db, send: async () => {} })).picked, 1);
+});

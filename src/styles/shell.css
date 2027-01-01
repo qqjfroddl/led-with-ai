@@ -483,3 +483,10 @@ html.is-dark .c1-mark .c1-on { fill: #5E8F7B; }
 html.is-dark .c1-mark .c1-off { fill: #C9D6CF; fill-opacity: .3; } /* 밤에는 바깥 칸이 더 밝아 강조가 뒤집혀서 바깥만 흐리게 */
 .side-brand .c1-mark { width: 22px; height: 22px; }
 .brand .c1-mark.brand-mark { width: 26px; height: 26px; }
+
+/* 루틴 이어가기 안내(2027-01-01) — 오늘 루틴 카드·루틴 관리 */
+.rt-carry { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .7rem; margin: 0 0 1rem; font-size: .9rem; color: var(--t-text2); word-break: keep-all; }
+.rt-carry.d-none { display: none; }
+.rt-carry a, .rt-carry button { padding: .3rem .1rem; border: 0; background: none; font: inherit; cursor: pointer; }
+.rt-carry a { color: var(--t-accent); font-weight: 700; }
+.rt-carry button { color: var(--t-muted); }

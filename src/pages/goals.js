@@ -4,6 +4,7 @@ import { confirmDialog } from '../utils/confirm.js';
 import { supabase } from '../config/supabase.js';
 import { getCurrentProfile } from '../utils/auth.js';
 import { getToday } from '../utils/date.js';
+import { forgetCarry } from '../services/routineCarry.js';
 import { mountRoutineSettings } from '../features/routineSettings/index.js';
 
 // 피드백 적용 버튼 이벤트 핸들러 (중복 등록 방지를 위한 모듈 레벨 변수)
@@ -43,6 +44,7 @@ export async function renderGoals() {
       <div class="d-block" id="routines-content">
       <!-- 보기 모드 -->
       <div class="d-none" id="routines-view-mode">
+        <p class="rt-carry d-none" id="routines-carried"></p>
         <div class="routine-set-label d-none" id="weekday-view-label">주중 루틴 <span>월~금</span></div>
         <div class="d-grid gtc-1fr-1fr-1fr gap-2rem mb-1_5rem">
           <!-- 모닝루틴 표시 -->
@@ -735,6 +737,7 @@ export async function renderGoals() {
       const daysMode = () => (!weekendSplit ? 'daily' : weekendRest ? 'weekdays' : 'split');
       let wkRoutines = { morning: [], daytime: [], night: [] };
       let isEditMode = false;
+      let carriedFrom = null; // 지난 루틴을 자동으로 이어 온 달(YYYY-MM-01). 고쳐서 저장하면 사라진다
 
       const SLOT_KEYS = ['morning', 'daytime', 'night'];
       const SLOT_LABEL = { morning: '모닝', daytime: '데이타임', night: '나이트' };
@@ -791,6 +794,7 @@ export async function renderGoals() {
             weekendSplit = !!data.daily_routines.weekend_split;
             weekendRest = weekendSplit && !!data.daily_routines.weekend_rest;
             wkRoutines = readWeekend(data.daily_routines);
+            carriedFrom = data.daily_routines.carried_from || null;
           }
 
           // 데이터가 있으면 보기 모드, 없으면 편집 모드
@@ -882,6 +886,9 @@ export async function renderGoals() {
           empty.style.display = items.length ? 'none' : 'block';
         });
         applySplitVisibility();
+        const carriedEl = document.getElementById('routines-carried');
+        carriedEl.classList.toggle('d-none', !carriedFrom);
+        carriedEl.textContent = carriedFrom ? `${Number(carriedFrom.slice(5, 7))}월 루틴을 이어서 쓰고 있습니다. 바꾸고 싶으면 「수정하기」를 누르세요. 그대로 두면 다음 달에도 이어집니다.` : '';
 
         switchToViewMode();
         mountRoutineSettingsHost();
@@ -1304,6 +1311,8 @@ export async function renderGoals() {
           nightRoutines = newNightRoutines;
           weekendSplit = newSplit;
           wkRoutines = newWk;
+          carriedFrom = null;
+          forgetCarry();
 
           toast('저장되었습니다!');
           displayRoutines();
@@ -1724,7 +1733,7 @@ export async function renderGoals() {
             return;
           }
           
-          const routines = selected.routines;
+          const { carried_from: _auto, ...routines } = selected.routines; // 직접 고른 것이라 「자동으로 이어 옴」 표시는 뗀다
           const totalRoutines =
             (routines.morning?.length || 0) +
             (routines.daytime?.length || 0) +
@@ -1815,6 +1824,8 @@ export async function renderGoals() {
           weekendSplit = !!routines.weekend_split;
           weekendRest = weekendSplit && !!routines.weekend_rest;
           wkRoutines = readWeekend(routines);
+          carriedFrom = null;
+          forgetCarry();
 
           toast(`✅ ${selected.year}년 ${selected.month}월 루틴이 복사되었습니다!`);
           

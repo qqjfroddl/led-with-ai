@@ -1627,12 +1627,12 @@ html.is-dark .confirm::backdrop { background: rgba(0,0,0,.6); }
   gap: 0.1rem;
 
 }
-#today-routines-section #routines-content > div:first-child{
+#today-routines-section #routines-content > div:first-of-type{
   grid-template-columns: 1fr;
   gap: 1.5rem;
 
 }
-#today-routines-section #routines-content > div:first-child > div.w-2px{
+#today-routines-section #routines-content > div:first-of-type > div.w-2px{
   display: none;
 
 }
@@ -1720,12 +1720,12 @@ html.is-dark .confirm::backdrop { background: rgba(0,0,0,.6); }
   padding: 0.35rem 0.75rem;
 
 }
-#routines-content > div:first-child{
+#routines-content > div:first-of-type{
   grid-template-columns: 1fr;
   gap: 1.5rem;
 
 }
-#routines-content > div:first-child > div.w-2px{
+#routines-content > div:first-of-type > div.w-2px{
   display: none;
 
 }
